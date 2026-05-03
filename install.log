@@ -1,0 +1,24 @@
+
+  •  Install started: Sun Apr 19 23:14:25 CDT 2026
+  ✓  Xcode CLI tools present
+  ✓  Homebrew: Homebrew 5.1.7
+  ✓  Python 3.13: Python 3.13.13
+  ✓  Node.js: v24.14.0
+  •  Creating virtual environment...
+  •  Installing Python packages (3-5 minutes)...
+  ✓  Python packages installed
+  •  Cleaning any existing node_modules...
+  •  Installing frontend packages (2-3 minutes)...
+
+added 131 packages, and audited 132 packages in 4s
+
+15 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+  ✓  Node packages installed
+  •  Created .env file
+  ✓  API key saved
+  ✓  Pipeline directory: /Users/mrigs/Desktop/Pricing Analytics System Files/Latest Installable File/priceiq
+  ✓  Created: 'Launch PriceIQ.command'
+  •  Installation complete: Sun Apr 19 23:15:14 CDT 2026

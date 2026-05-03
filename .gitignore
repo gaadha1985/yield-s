@@ -1,0 +1,13 @@
+.env
+node_modules/
+frontend/build/
+__pycache__/
+*.pyc
+*.pyo
+pricing.duckdb
+data/raw/*.csv
+artifacts/parquet/
+artifacts/models/*.pkl
+.DS_Store
+*.egg-info/
+dist/
