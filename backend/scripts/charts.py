@@ -7,7 +7,6 @@ Renders 5 chart PNGs directly from DuckDB views.
   04_product_margin.png  — top 15 products by leakage amount
   05_payment_terms_box.png — pocket% distribution by payment terms
 """
-import os
 import time
 from pathlib import Path
 
@@ -18,8 +17,12 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import numpy as np
 import pandas as pd
+try:
+    from base_dir import resolve_pipeline_base_dir
+except ModuleNotFoundError:
+    from scripts.base_dir import resolve_pipeline_base_dir
 
-BASE_DIR  = Path(os.getenv("PIPELINE_BASE_DIR", Path(__file__).parent.parent)).resolve()
+BASE_DIR  = resolve_pipeline_base_dir(Path(__file__).parent.parent)
 DB_PATH   = BASE_DIR / "pricing.duckdb"
 CHARTS    = BASE_DIR / "artifacts" / "charts"
 

@@ -45,10 +45,11 @@ function ExplainButton({ chartType, data }) {
 }
 
 export default function Overview() {
-  const { data: kpis, loading: kL, error: kErr } = useApi('/kpis');
-  const { data: wf,   loading: wL } = useApi('/waterfall');
-  const { data: terms,loading: tL } = useApi('/leakage/by-payment-terms');
-  const { data: segs, loading: sL } = useApi('/leakage/by-segment');
+  const live = { interval: 5000, ttl: 10000 };
+  const { data: kpis, loading: kL, error: kErr } = useApi('/kpis', live);
+  const { data: wf,   loading: wL } = useApi('/waterfall', live);
+  const { data: terms,loading: tL } = useApi('/leakage/by-payment-terms', live);
+  const { data: segs, loading: sL } = useApi('/leakage/by-segment', live);
 
   // Hooks must run every render — never place returns above useMemo/useEffect/etc.
   const wfAvg = wf?.avg || {};

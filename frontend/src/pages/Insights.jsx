@@ -20,7 +20,7 @@ const ANGLES = [
 ];
 
 export default function Insights() {
-  const { data, loading, refetch } = useApi('/insights');
+  const { data, loading, refetch } = useApi('/insights', { interval: 6000, ttl: 10000 });
   const [angle,        setAngle]        = useState('quick_wins');
   const [regenerating, setRegenerating] = useState(false);
   const [regenMsg,     setRegenMsg]     = useState('');

@@ -4,15 +4,18 @@ Reads CSVs from data/raw/, ingests into DuckDB as main.raw_invoices,
 normalises discount_pct, writes data_profile.json manifest.
 """
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
 import duckdb
 import pandas as pd
+try:
+    from base_dir import resolve_pipeline_base_dir
+except ModuleNotFoundError:
+    from scripts.base_dir import resolve_pipeline_base_dir
 
-BASE_DIR  = Path(os.getenv("PIPELINE_BASE_DIR", Path(__file__).parent.parent)).resolve()
+BASE_DIR  = resolve_pipeline_base_dir(Path(__file__).parent.parent)
 DB_PATH   = BASE_DIR / "pricing.duckdb"
 DATA_DIR  = BASE_DIR / "data" / "raw"
 ARTIFACTS = BASE_DIR / "artifacts"
@@ -106,7 +109,24 @@ def ingest():
         df["discount_pct"] = df["discount_pct"] / 100.0
 
     # ── Write to DuckDB ────────────────────────────────────────────
-    con = duckdb.connect(str(DB_PATH))
+    con = None
+    last_err = None
+    for _ in range(8):
+        try:
+            con = duckdb.connect(str(DB_PATH))
+            break
+        except Exception as e:
+            last_err = e
+            # DuckDB can briefly report a conflicting lock if another process
+            # just released a connection; retry a few times before failing.
+            if "Conflicting lock" not in str(e):
+                raise
+            time.sleep(0.35)
+    if con is None:
+        raise RuntimeError(
+            "Could not acquire DuckDB write lock. "
+            "Close duplicate app/server instances and retry."
+        ) from last_err
     con.execute("CREATE SCHEMA IF NOT EXISTS main")
     con.execute("DROP TABLE IF EXISTS main.raw_invoices")
     con.execute("CREATE TABLE main.raw_invoices AS SELECT * FROM df")

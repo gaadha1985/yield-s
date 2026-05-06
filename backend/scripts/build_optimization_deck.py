@@ -5,11 +5,14 @@ Pulls AI-narrated insights from narration/insights.json.
 Slides: title, KPI dashboard, 6 insight slides, model confidence, next steps.
 """
 import json
-import os
 import time
 from pathlib import Path
+try:
+    from base_dir import resolve_pipeline_base_dir
+except ModuleNotFoundError:
+    from scripts.base_dir import resolve_pipeline_base_dir
 
-BASE_DIR  = Path(os.getenv("PIPELINE_BASE_DIR", Path(__file__).parent.parent)).resolve()
+BASE_DIR  = resolve_pipeline_base_dir(Path(__file__).parent.parent)
 MANIFESTS = BASE_DIR / "artifacts" / "manifests"
 NARRATION = BASE_DIR / "artifacts" / "narration"
 DECKS     = BASE_DIR / "artifacts" / "decks"

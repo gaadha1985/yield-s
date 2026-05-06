@@ -5,7 +5,6 @@ by segment (KMeans k=4, HC3 robust SEs), writes leakage scores back
 to waterfall_fact, saves model artifacts.
 """
 import json
-import os
 import pickle
 import time
 import warnings
@@ -16,10 +15,14 @@ import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import LabelEncoder
+try:
+    from base_dir import resolve_pipeline_base_dir
+except ModuleNotFoundError:
+    from scripts.base_dir import resolve_pipeline_base_dir
 
 warnings.filterwarnings("ignore")
 
-BASE_DIR  = Path(os.getenv("PIPELINE_BASE_DIR", Path(__file__).parent.parent)).resolve()
+BASE_DIR  = resolve_pipeline_base_dir(Path(__file__).parent.parent)
 DB_PATH   = BASE_DIR / "pricing.duckdb"
 MODELS    = BASE_DIR / "artifacts" / "models"
 MANIFESTS = BASE_DIR / "artifacts" / "manifests"

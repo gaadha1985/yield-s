@@ -4,13 +4,16 @@ Computes the 7-bucket McKinsey pocket-price waterfall in DuckDB SQL.
 Also creates three analytical views used by charts and the dashboard.
 """
 import json
-import os
 import time
 from pathlib import Path
 
 import duckdb
+try:
+    from base_dir import resolve_pipeline_base_dir
+except ModuleNotFoundError:
+    from scripts.base_dir import resolve_pipeline_base_dir
 
-BASE_DIR  = Path(os.getenv("PIPELINE_BASE_DIR", Path(__file__).parent.parent)).resolve()
+BASE_DIR  = resolve_pipeline_base_dir(Path(__file__).parent.parent)
 DB_PATH   = BASE_DIR / "pricing.duckdb"
 ARTIFACTS = BASE_DIR / "artifacts"
 MANIFESTS = ARTIFACTS / "manifests"

@@ -1,4 +1,4 @@
-import React, { useState, memo } from 'react';
+import React, { useEffect, useState, memo } from 'react';
 import { useApi } from '../hooks/useApi.jsx';
 import axios from 'axios';
 
@@ -96,15 +96,52 @@ function RecommendCell({ orderId, customerId, score }) {
 
 export default function LeakageScores() {
   const [limit, setLimit] = useState(20);
-  const { data: top,  loading: tL } = useApi(`/leakage/top?limit=${limit}`);
-  const { data: segs, loading: sL } = useApi('/leakage/by-segment');
-  const { data: prods,loading: pL } = useApi('/products/top-leakage?limit=10');
+  const live = { interval: 3000, ttl: 5000 };
+  const { data: top,  loading: tL } = useApi(`/leakage/top?limit=${limit}`, live);
+  const { data: segs, loading: sL } = useApi('/leakage/by-segment', live);
+  const { data: prods,loading: pL } = useApi('/products/top-leakage?limit=10', live);
+  const [displayTop, setDisplayTop] = useState(null);
+  const [displaySegs, setDisplaySegs] = useState([]);
+  const [displayProds, setDisplayProds] = useState([]);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+  const [nowMs, setNowMs] = useState(Date.now());
 
-  if (tL || top == null) return (
+  useEffect(() => {
+    if (top?.available) {
+      setDisplayTop(top);
+      setLastUpdatedAt(Date.now());
+    }
+  }, [top]);
+
+  useEffect(() => {
+    if (Array.isArray(segs?.rows) && segs.rows.length) {
+      setDisplaySegs(segs.rows);
+      setLastUpdatedAt(Date.now());
+    }
+  }, [segs]);
+
+  useEffect(() => {
+    if (Array.isArray(prods?.rows) && prods.rows.length) {
+      setDisplayProds(prods.rows);
+      setLastUpdatedAt(Date.now());
+    }
+  }, [prods]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const currentTop = displayTop || top;
+  const segR  = (segs?.rows?.length ? segs.rows : displaySegs) || [];
+  const prodR = (prods?.rows?.length ? prods.rows : displayProds) || [];
+  const ageSeconds = lastUpdatedAt ? Math.max(0, Math.floor((nowMs - lastUpdatedAt) / 1000)) : null;
+
+  if (tL && !currentTop) return (
     <div style={{ textAlign: 'center', padding: 60 }}><span className="spinner" /></div>
   );
 
-  if (!top?.available) return (
+  if (!currentTop?.available) return (
     <div className="empty-state">
       <div className="empty-icon">🎯</div>
       <div className="empty-title">No leakage data yet</div>
@@ -112,13 +149,11 @@ export default function LeakageScores() {
     </div>
   );
 
-  const rows  = top?.rows  || [];
-  const segR  = segs?.rows || [];
-  const prodR = prods?.rows || [];
+  const rows  = currentTop?.rows  || [];
 
   return (
     <div>
-      {top.scores_from_model === false && (
+      {currentTop.scores_from_model === false && (
         <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--amber-500)', background: 'var(--surface-2)' }}>
           <div style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>
             <strong style={{ color: 'var(--text-primary)' }}>Using leakage % scores</strong>{' '}
@@ -130,8 +165,12 @@ export default function LeakageScores() {
         <div className="card">
           <div className="card-header">
             <div><div className="card-title">Leakage by customer segment</div><div className="card-sub">Average % of revenue lost per segment</div></div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--text-muted)' }}>
+              <span className="badge pass" style={{ fontSize: 10 }}>Live</span>
+              <span>{ageSeconds == null ? 'Updating…' : `Updated ${ageSeconds}s ago`}</span>
+            </div>
           </div>
-          {sL ? <div style={{ textAlign: 'center', padding: 30 }}><span className="spinner"/></div> : (
+          {sL && segR.length === 0 ? <div style={{ textAlign: 'center', padding: 30 }}><span className="spinner"/></div> : (
             <table className="data-table">
               <thead><tr><th>Segment</th><th>Customers</th><th>Avg pocket %</th><th>Leakage %</th><th>Leakage $M</th></tr></thead>
               <tbody>
@@ -153,7 +192,7 @@ export default function LeakageScores() {
           <div className="card-header">
             <div><div className="card-title">Top 10 leaking products</div><div className="card-sub">By total leakage amount</div></div>
           </div>
-          {pL ? <div style={{ textAlign: 'center', padding: 30 }}><span className="spinner"/></div> : (
+          {pL && prodR.length === 0 ? <div style={{ textAlign: 'center', padding: 30 }}><span className="spinner"/></div> : (
             <table className="data-table">
               <thead><tr><th>Product</th><th>Leakage $K</th><th>Pocket %</th><th>Leakage %</th><th>Orders</th></tr></thead>
               <tbody>
@@ -183,7 +222,7 @@ export default function LeakageScores() {
             {[20,50,100].map(n => <option key={n} value={n}>Top {n}</option>)}
           </select>
         </div>
-        {tL ? <div style={{ textAlign:'center',padding:40 }}><span className="spinner"/></div> : (
+        {tL && rows.length === 0 ? <div style={{ textAlign:'center',padding:40 }}><span className="spinner"/></div> : (
           <div style={{ overflowX:'auto' }}>
             <table className="data-table">
               <thead><tr><th>Order ID</th><th>Customer</th><th>Product</th><th>Seg.</th><th>Terms</th><th>List $</th><th>Pocket %</th><th>Score</th><th>AI action</th></tr></thead>

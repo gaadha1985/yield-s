@@ -3,7 +3,7 @@ import { useApi } from '../hooks/useApi.jsx';
 import { RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from 'recharts';
 
 export default function ModelMetrics() {
-  const { data: mm, loading } = useApi('/model/metrics');
+  const { data: mm, loading } = useApi('/model/metrics', { interval: 5000, ttl: 10000 });
 
   if (loading) return <div style={{ textAlign: 'center', padding: 60 }}><span className="spinner"/></div>;
   if (!mm?.available) return (

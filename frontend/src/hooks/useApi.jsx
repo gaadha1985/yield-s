@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 
 const BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || '';
-/** Long TTL: dashboard data is refreshed when the pipeline runs (see PipelineOutputSync + invalidate), not on every tab switch */
-const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+/** Keep data reasonably fresh without creating request storms. */
+const DEFAULT_TTL_MS = 30 * 1000;
 
 const cache = new Map();
 const subscribers = new Map();
@@ -80,14 +80,18 @@ function queueRefresh(key) {
 
 export function useApi(path, opts = {}) {
   const ttl = opts.ttl ?? DEFAULT_TTL_MS;
+  const revalidateOnFocus = opts.revalidateOnFocus ?? true;
   const initial = getEntry(path);
   const [data,    setData]    = useState(initial.data);
   const [loading, setLoading] = useState(initial.data === null);
   const [error,   setError]   = useState(null);
   const abortRef = useRef(null);
+  const lastFocusRef = useRef(0);
 
   const refetch = useCallback(async ({ force = true, silent = false } = {}) => {
-    abortRef.current?.abort();
+    const entry = getEntry(path);
+    if (silent && entry.inflight) return entry.inflight;
+    if (!silent) abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     if (!silent) {
@@ -137,12 +141,33 @@ export function useApi(path, opts = {}) {
       intervalId = setInterval(tick, opts.interval);
     }
 
+    const onFocus = () => {
+      if (!revalidateOnFocus) return;
+      const now = Date.now();
+      // Prevent duplicate focus/visibility events from spamming requests.
+      if (now - lastFocusRef.current < 1500) return;
+      lastFocusRef.current = now;
+      refetch({ force: true, silent: true });
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) onFocus();
+    };
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      window.addEventListener('focus', onFocus);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
     return () => {
       unsubscribe();
       if (intervalId) clearInterval(intervalId);
       abortRef.current?.abort();
+      if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+        window.removeEventListener('focus', onFocus);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
-  }, [path, ttl, opts.skip, opts.interval, refetch]);
+  }, [path, ttl, opts.skip, opts.interval, revalidateOnFocus, refetch]);
 
   return { data, loading, error, refetch };
 }

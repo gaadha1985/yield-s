@@ -3,14 +3,26 @@ import { useApi } from '../hooks/useApi.jsx';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LabelList } from 'recharts';
 
 export default function Waterfall() {
-  const { data: wf, loading } = useApi('/waterfall');
+  const { data: wf, loading, refetch } = useApi('/waterfall', { interval: 4000 });
+  const { data: ps } = useApi('/pipeline/status', { interval: 2000 });
 
   if (loading) return <div style={{ textAlign: 'center', padding: 60 }}><span className="spinner" /></div>;
   if (!wf?.available) return (
     <div className="empty-state">
       <div className="empty-icon">📉</div>
       <div className="empty-title">Waterfall not yet computed</div>
-      <div className="empty-sub">Run the pipeline stages: ingest → waterfall → views</div>
+      <div className="empty-sub">
+        {ps?.status === 'running'
+          ? 'Pipeline is running. This page refreshes automatically.'
+          : ps?.status === 'complete'
+            ? 'Pipeline completed but this page is still catching up. Refresh now.'
+            : 'Run the pipeline stages: ingest → waterfall → views'}
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <button className="btn btn-primary" onClick={() => refetch({ force: true, silent: false })}>
+          Refresh waterfall
+        </button>
+      </div>
     </div>
   );
 

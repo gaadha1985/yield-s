@@ -97,6 +97,10 @@ _DB_MTIME = 0.0
 
 def get_conn():
     global _DB_CONN, _DB_MTIME
+    # While pipeline stages are running, keep read connections closed so
+    # writer stages (ingest/waterfall/train_model) can acquire DuckDB locks.
+    if pipeline_state.get("status") == "running":
+        return None
     if not DB_PATH.exists():
         return None
     try:
@@ -134,31 +138,49 @@ def reset_db_conn():
             _DB_MTIME = 0.0
 
 def safe_query(sql, params=None):
-    c = get_conn()
-    if not c: return []
+    if pipeline_state.get("status") == "running" or not DB_PATH.exists():
+        return []
+    c = None
     try:
+        c = duckdb.connect(str(DB_PATH), read_only=True)
+        c.execute("PRAGMA threads=4")
         return c.execute(sql, params).fetchall() if params else c.execute(sql).fetchall()
     except Exception:
         return []
+    finally:
+        if c is not None:
+            try: c.close()
+            except Exception: pass
 
 def safe_df(sql):
-    c = get_conn()
-    if not c: return pd.DataFrame()
+    if pipeline_state.get("status") == "running" or not DB_PATH.exists():
+        return pd.DataFrame()
+    c = None
     try:
+        c = duckdb.connect(str(DB_PATH), read_only=True)
+        c.execute("PRAGMA threads=4")
         return c.execute(sql).df()
     except Exception:
         return pd.DataFrame()
+    finally:
+        if c is not None:
+            try: c.close()
+            except Exception: pass
 
 def table_exists(t):
     r = safe_query("SELECT COUNT(*) FROM information_schema.tables WHERE table_name=?",[t])
     return bool(r and r[0][0]>0)
 
 def view_exists(v):
-    r = safe_query("SELECT COUNT(*) FROM information_schema.views WHERE view_name=?",[v])
+    # DuckDB information_schema.views uses table_name, not view_name.
+    r = safe_query(
+        "SELECT COUNT(*) FROM information_schema.views WHERE table_schema='main' AND table_name=?",
+        [v],
+    )
     return bool(r and r[0][0]>0)
 
 # ── Read-side cache + ETag ────────────────────────────────────────
-_READ_CACHE = TTLCache(maxsize=128, ttl=20)
+_READ_CACHE = TTLCache(maxsize=128, ttl=5)
 _READ_LOCK = threading.Lock()
 _CACHE_VERSION = 0
 
@@ -178,7 +200,7 @@ def bust_read_cache():
         _READ_CACHE.clear()
         _CACHE_VERSION += 1
 
-def cached_response(request: Request, key: str, builder: Callable[[], dict], max_age: int = 15):
+def cached_response(request: Request, key: str, builder: Callable[[], dict], max_age: int = 5):
     payload = cached_read(key, builder)
     body = json.dumps(payload, default=str, separators=(",", ":"))
     etag_seed = f"{_CACHE_VERSION}:{pipeline_state.get('elapsed', 0)}:{key}:{len(body)}"
@@ -356,7 +378,7 @@ def get_top_leakage(request: Request, limit: int = 20):
 
 def _build_leakage_by_segment():
     if not view_exists("vw_customer_segment"): return {"available":False,"rows":[]}
-    rows = safe_query("SELECT CASE WHEN customer_id LIKE 'CUST-ENT%' THEN 'Enterprise' WHEN customer_id LIKE 'CUST-MID%' THEN 'Mid-market' ELSE 'Small business' END AS seg,COUNT(*),ROUND(AVG(pocket_price_pct)*100,1),ROUND(AVG(total_leakage_amt/NULLIF(total_list_revenue,0))*100,1),ROUND(SUM(total_leakage_amt)/1e6,2) FROM main.vw_customer_segment GROUP BY 1 ORDER BY 4 DESC")
+    rows = safe_query("SELECT CASE WHEN customer_id LIKE 'CUST-ENT%' THEN 'Enterprise' WHEN customer_id LIKE 'CUST-MID%' THEN 'Mid-market' ELSE 'Small business' END AS seg,COUNT(*),ROUND(AVG(avg_pocket_price_pct),1),ROUND(AVG(total_leakage_amt/NULLIF(total_list_revenue,0))*100,1),ROUND(SUM(total_leakage_amt)/1e6,2) FROM main.vw_customer_segment GROUP BY 1 ORDER BY 4 DESC")
     cols = ["segment","customers","avg_pocket_pct","leakage_pct","leakage_M"]
     return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
 
@@ -387,7 +409,7 @@ def top_leakage_products(request: Request, limit: int = 15):
     limit = max(1, min(int(limit), 200))
     def _build():
         if not view_exists("vw_product_margin"): return {"available":False,"rows":[]}
-        rows = safe_query(f"SELECT product_id,ROUND(leakage_amt/1e3,1),ROUND(avg_pocket_price_pct*100,1),ROUND(leakage_pct*100,1),order_count FROM main.vw_product_margin ORDER BY leakage_amt DESC LIMIT {limit}")
+        rows = safe_query(f"SELECT product_id,ROUND(leakage_amt/1e3,1),ROUND(avg_pocket_price_pct,1),ROUND(avg_leakage_pct,1),order_count FROM main.vw_product_margin ORDER BY leakage_amt DESC LIMIT {limit}")
         cols = ["product_id","leakage_K","pocket_pct","leakage_pct","order_count"]
         return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
     return cached_response(request, f"products_top:{limit}", _build)
