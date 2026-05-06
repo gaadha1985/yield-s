@@ -92,7 +92,7 @@ def compute_waterfall(conn):
             -- Raw input fields kept for reference
             discount_pct,
             freight_charge,
-            COALESCE(order_date, CURRENT_DATE)                           AS order_date,
+            COALESCE(TRY_CAST(order_date AS DATE), CURRENT_DATE)         AS order_date,
 
             ({PAYMENT_TERMS_SQL})                                        AS payment_terms_rate
 

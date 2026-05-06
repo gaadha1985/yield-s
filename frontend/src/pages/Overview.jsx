@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApi } from '../hooks/useApi.jsx';
 import axios from 'axios';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
@@ -45,10 +45,32 @@ function ExplainButton({ chartType, data }) {
 }
 
 export default function Overview() {
-  const { data: kpis, loading: kL } = useApi('/kpis',    { interval: 15000 });
+  const { data: kpis, loading: kL, error: kErr } = useApi('/kpis');
   const { data: wf,   loading: wL } = useApi('/waterfall');
   const { data: terms,loading: tL } = useApi('/leakage/by-payment-terms');
   const { data: segs, loading: sL } = useApi('/leakage/by-segment');
+
+  // Hooks must run every render — never place returns above useMemo/useEffect/etc.
+  const wfAvg = wf?.avg || {};
+  const listP = wfAvg.list_price || 1;
+  const waterfallData = useMemo(() => ([
+    { name: 'List price',    value: wfAvg.list_price,              color: '#0D1F3C' },
+    { name: 'Inv. discount', value: -(wfAvg.invoice_discount || 0), color: '#DE4A4A' },
+    { name: 'Freight abs.',  value: -(wfAvg.freight_absorption||0), color: '#EFA020' },
+    { name: 'Terms adj.',    value: -(wfAvg.terms_adjustment || 0), color: '#EFA020' },
+    { name: 'Pocket price',  value: wfAvg.pocket_price,            color: '#0FA87A' },
+  ].filter(d => d.value !== undefined)), [wfAvg.list_price, wfAvg.invoice_discount, wfAvg.freight_absorption, wfAvg.terms_adjustment, wfAvg.pocket_price]);
+  const termsRows = terms?.rows || [];
+  const segRows   = segs?.rows  || [];
+
+  if (kErr && !kpis) return (
+    <div className="empty-state">
+      <div className="empty-title">Cannot reach the Yield S API</div>
+      <div className="empty-sub" style={{ maxWidth: 460 }}>
+        {kErr}. Start the backend on port 8000 (run <span className="mono">./start.sh --dev</span> from the project folder) or open <a href="http://localhost:8000/docs" style={{ color: 'var(--ys-blue)' }}>localhost:8000/docs</a>.
+      </div>
+    </div>
+  );
 
   if (!kpis?.available && !kL) return (
     <div className="empty-state">
@@ -57,20 +79,6 @@ export default function Overview() {
       <div className="empty-sub">Run the pipeline from the Pipeline page to populate the dashboard.</div>
     </div>
   );
-
-  const wfAvg = wf?.avg || {};
-  const listP = wfAvg.list_price || 1;
-
-  const waterfallData = [
-    { name: 'List price',    value: wfAvg.list_price,              color: '#133058' },
-    { name: 'Inv. discount', value: -(wfAvg.invoice_discount || 0), color: '#DE4A4A' },
-    { name: 'Freight abs.',  value: -(wfAvg.freight_absorption||0), color: '#EFA020' },
-    { name: 'Terms adj.',    value: -(wfAvg.terms_adjustment || 0), color: '#EFA020' },
-    { name: 'Pocket price',  value: wfAvg.pocket_price,            color: '#0FA87A' },
-  ].filter(d => d.value !== undefined);
-
-  const termsRows = terms?.rows || [];
-  const segRows   = segs?.rows  || [];
 
   return (
     <div>

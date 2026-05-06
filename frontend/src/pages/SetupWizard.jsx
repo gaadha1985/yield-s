@@ -93,7 +93,7 @@ export default function SetupWizard() {
               {uploading ? 'Uploading…' : '+ Drop your invoice CSV here to start the setup wizard'}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
-              Claude will map your column names to PriceIQ's required fields
+              Claude will map your column names to Yield S's required fields
             </div>
           </div>
         )}
@@ -142,7 +142,7 @@ export default function SetupWizard() {
           </div>
           <table className="data-table">
             <thead>
-              <tr><th>PriceIQ field</th><th>Your CSV column</th></tr>
+              <tr><th>Yield S field</th><th>Your CSV column</th></tr>
             </thead>
             <tbody>
               {Object.entries(confirmed).filter(([k]) => k !== 'discount_is_decimal').map(([field, col]) => (

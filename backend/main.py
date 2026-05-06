@@ -1,53 +1,153 @@
-import os, json, subprocess, time
+import os, json, subprocess, time, asyncio, hashlib, threading, logging, sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Callable
 
 import duckdb
 import pandas as pd
-from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File
+from cachetools import TTLCache
+from fastapi import FastAPI, HTTPException, BackgroundTasks, UploadFile, File, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
 import anthropic
 
 load_dotenv()
 
-app = FastAPI(title="PriceIQ API", version="2.0.0")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger("yield-s")
+
+app = FastAPI(title="Yield S API", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
-# If PIPELINE_BASE_DIR is set, use it; otherwise use the backend directory
+
+@app.middleware("http")
+async def timing_middleware(request: Request, call_next):
+    t0 = time.monotonic()
+    response = await call_next(request)
+    elapsed_ms = (time.monotonic() - t0) * 1000
+    response.headers["X-Response-Time-ms"] = f"{elapsed_ms:.1f}"
+    if request.url.path.startswith("/api/"):
+        log.info("%s %s -> %s in %.1fms", request.method, request.url.path, response.status_code, elapsed_ms)
+    return response
+
+# If PIPELINE_BASE_DIR is set, use it; otherwise use the backend directory.
+# If the configured path is read-only (or a template placeholder), fall back
+# to the backend directory so uploads can still work.
 _default_base = Path(__file__).parent
-BASE_DIR  = Path(os.getenv("PIPELINE_BASE_DIR", str(_default_base))).resolve()
+
+def _resolve_base_dir() -> Path:
+    raw = (os.getenv("PIPELINE_BASE_DIR") or "").strip()
+    if raw in {"", "/path", "/path/to/your/pricing-analytics"}:
+        return _default_base
+    try:
+        candidate = Path(raw).expanduser().resolve()
+    except Exception:
+        log.warning("Invalid PIPELINE_BASE_DIR=%r; using %s", raw, _default_base)
+        return _default_base
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / ".yield_s_write_test"
+        probe.write_text("ok")
+        probe.unlink(missing_ok=True)
+        return candidate
+    except OSError:
+        log.warning("PIPELINE_BASE_DIR not writable: %s; using %s", candidate, _default_base)
+        return _default_base
+
+BASE_DIR  = _resolve_base_dir()
+SCRIPT_DIR = Path(__file__).parent / "scripts"
 DB_PATH   = BASE_DIR / "pricing.duckdb"
 ARTIFACTS = BASE_DIR / "artifacts"
 DATA_DIR  = BASE_DIR / "data" / "raw"
 AI_CLIENT = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY", ""))
+
+
+def _safe_csv_filename(name: Optional[str]) -> str:
+    """Basename-only, non-empty .csv name; avoids Path / None and path traversal."""
+    raw = (name or "").strip()
+    if not raw:
+        return "upload.csv"
+    base = Path(raw.replace("\\", "/")).name
+    if not base or base in {".", ".."}:
+        return "upload.csv"
+    if any(ord(c) < 32 for c in base):
+        return "upload.csv"
+    if not base.lower().endswith(".csv"):
+        base = f"{base}.csv"
+    if len(base) > 220:
+        stem = Path(base).stem
+        base = ((stem[:200] if stem else "upload") + ".csv")
+    return base
 
 pipeline_state = {"status":"idle","current_stage":None,"stages":{},"started_at":None,"elapsed":0,"log":[]}
 STAGE_ORDER = ["ingest","waterfall","views","charts","waterfall_deck","train_model","narrate","optimization_deck"]
 wizard_sessions: dict = {}
 
 # ── DB helpers ─────────────────────────────────────────────────────
+# Persistent read-only DuckDB connection, opened lazily.
+# DuckDB read-only connections are concurrent-safe across threads/queries.
+_DB_CONN: Optional[duckdb.DuckDBPyConnection] = None
+_DB_LOCK = threading.Lock()
+_DB_MTIME = 0.0
+
 def get_conn():
-    if not DB_PATH.exists(): return None
-    c = duckdb.connect(str(DB_PATH)); c.execute("PRAGMA threads=4"); return c
+    global _DB_CONN, _DB_MTIME
+    if not DB_PATH.exists():
+        return None
+    try:
+        mtime = DB_PATH.stat().st_mtime
+    except OSError:
+        return None
+    with _DB_LOCK:
+        need_reopen = (_DB_CONN is None) or (mtime != _DB_MTIME)
+        if not need_reopen:
+            try:
+                _DB_CONN.execute("SELECT 1")
+            except Exception:
+                need_reopen = True
+        if need_reopen:
+            try:
+                if _DB_CONN is not None:
+                    try: _DB_CONN.close()
+                    except Exception: pass
+                _DB_CONN = duckdb.connect(str(DB_PATH), read_only=True)
+                _DB_CONN.execute("PRAGMA threads=4")
+                _DB_MTIME = mtime
+            except Exception as e:
+                log.warning("Failed to open DuckDB: %s", e)
+                _DB_CONN = None
+                return None
+        return _DB_CONN
+
+def reset_db_conn():
+    global _DB_CONN, _DB_MTIME
+    with _DB_LOCK:
+        if _DB_CONN is not None:
+            try: _DB_CONN.close()
+            except Exception: pass
+            _DB_CONN = None
+            _DB_MTIME = 0.0
 
 def safe_query(sql, params=None):
     c = get_conn()
     if not c: return []
     try:
-        r = c.execute(sql, params).fetchall() if params else c.execute(sql).fetchall()
-        c.close(); return r
-    except: c.close(); return []
+        return c.execute(sql, params).fetchall() if params else c.execute(sql).fetchall()
+    except Exception:
+        return []
 
 def safe_df(sql):
     c = get_conn()
     if not c: return pd.DataFrame()
-    try: df = c.execute(sql).df(); c.close(); return df
-    except: c.close(); return pd.DataFrame()
+    try:
+        return c.execute(sql).df()
+    except Exception:
+        return pd.DataFrame()
 
 def table_exists(t):
     r = safe_query("SELECT COUNT(*) FROM information_schema.tables WHERE table_name=?",[t])
@@ -56,6 +156,43 @@ def table_exists(t):
 def view_exists(v):
     r = safe_query("SELECT COUNT(*) FROM information_schema.views WHERE view_name=?",[v])
     return bool(r and r[0][0]>0)
+
+# ── Read-side cache + ETag ────────────────────────────────────────
+_READ_CACHE = TTLCache(maxsize=128, ttl=20)
+_READ_LOCK = threading.Lock()
+_CACHE_VERSION = 0
+
+def cached_read(key: str, builder: Callable[[], dict]) -> dict:
+    with _READ_LOCK:
+        hit = _READ_CACHE.get(key)
+    if hit is not None:
+        return hit
+    value = builder()
+    with _READ_LOCK:
+        _READ_CACHE[key] = value
+    return value
+
+def bust_read_cache():
+    global _CACHE_VERSION
+    with _READ_LOCK:
+        _READ_CACHE.clear()
+        _CACHE_VERSION += 1
+
+def cached_response(request: Request, key: str, builder: Callable[[], dict], max_age: int = 15):
+    payload = cached_read(key, builder)
+    body = json.dumps(payload, default=str, separators=(",", ":"))
+    etag_seed = f"{_CACHE_VERSION}:{pipeline_state.get('elapsed', 0)}:{key}:{len(body)}"
+    etag = '"' + hashlib.md5(etag_seed.encode("utf-8")).hexdigest() + '"'
+    inm = request.headers.get("if-none-match")
+    if inm and inm == etag:
+        return Response(status_code=304, headers={
+            "ETag": etag,
+            "Cache-Control": f"public, max-age={max_age}",
+        })
+    return Response(content=body, media_type="application/json", headers={
+        "ETag": etag,
+        "Cache-Control": f"public, max-age={max_age}",
+    })
 
 def load_manifest(name):
     p = ARTIFACTS/"manifests"/f"{name}.json"
@@ -72,21 +209,24 @@ def get_db_schema():
                 cols = c.execute(f"SELECT column_name,data_type FROM information_schema.columns WHERE table_name='{t}' AND table_schema='main'").fetchall()
                 cnt  = c.execute(f"SELECT COUNT(*) FROM main.{t}").fetchone()[0]
                 parts.append(f"  {t} ({cnt} rows): " + ", ".join(f"{col}({dt})" for col,dt in cols))
-            except: pass
-        c.close()
+            except Exception:
+                pass
         return "Tables:\n" + "\n".join(parts)
-    except: c.close(); return "Schema unavailable."
+    except Exception:
+        return "Schema unavailable."
 
 # ── Pipeline runner ────────────────────────────────────────────────
+PY_EXE = sys.executable or "python"
+
 STAGE_SCRIPTS = {
-    "ingest":            ["python", str(BASE_DIR/"scripts"/"ingest.py")],
-    "waterfall":         ["python", str(BASE_DIR/"scripts"/"waterfall_sql.py")],
-    "views":             ["python","-c",f"import sys;sys.path.insert(0,'{BASE_DIR}');from scripts.waterfall_sql import create_views;create_views()"],
-    "charts":            ["python", str(BASE_DIR/"scripts"/"charts.py")],
-    "waterfall_deck":    ["python", str(BASE_DIR/"scripts"/"build_deck.py")],
-    "train_model":       ["python", str(BASE_DIR/"scripts"/"train_model.py")],
-    "narrate":           ["python", str(BASE_DIR/"scripts"/"narrate.py")],
-    "optimization_deck": ["python", str(BASE_DIR/"scripts"/"build_optimization_deck.py")],
+    "ingest":            [PY_EXE, str(SCRIPT_DIR/"ingest.py")],
+    "waterfall":         [PY_EXE, str(SCRIPT_DIR/"waterfall_sql.py")],
+    "views":             [PY_EXE, "-c", f"import sys;sys.path.insert(0,'{SCRIPT_DIR.parent}');from scripts.waterfall_sql import create_views;create_views()"],
+    "charts":            [PY_EXE, str(SCRIPT_DIR/"charts.py")],
+    "waterfall_deck":    [PY_EXE, str(SCRIPT_DIR/"build_deck.py")],
+    "train_model":       [PY_EXE, str(SCRIPT_DIR/"train_model.py")],
+    "narrate":           [PY_EXE, str(SCRIPT_DIR/"narrate.py")],
+    "optimization_deck": [PY_EXE, str(SCRIPT_DIR/"build_optimization_deck.py")],
 }
 
 def run_pipeline_bg(start_stage="ingest"):
@@ -94,6 +234,9 @@ def run_pipeline_bg(start_stage="ingest"):
     start_idx = STAGE_ORDER.index(start_stage) if start_stage in STAGE_ORDER else 0
     t0 = time.monotonic()
     for stage in STAGE_ORDER[start_idx:]:
+        # Ensure no long-lived read connection keeps DuckDB locked
+        # before launching a stage that writes to the database.
+        reset_db_conn()
         pipeline_state["current_stage"] = stage
         pipeline_state["stages"][stage]  = {"status":"running","elapsed":0}
         pipeline_state["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] Starting: {stage}")
@@ -104,16 +247,25 @@ def run_pipeline_bg(start_stage="ingest"):
             if result.returncode == 0:
                 pipeline_state["stages"][stage] = {"status":"pass","elapsed":elapsed}
                 pipeline_state["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] ✓ {stage} ({elapsed}s)")
+                # So /api/model/metrics, /api/kpis, etc. see new manifests/DB without waiting for TTL or full run
+                reset_db_conn()
+                bust_read_cache()
             else:
                 pipeline_state["stages"][stage] = {"status":"fail","elapsed":elapsed,"error":result.stderr[-600:],"stdout":result.stdout[-200:]}
                 pipeline_state["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] ✗ {stage} FAILED\n{result.stderr[-300:]}")
+                reset_db_conn()
+                bust_read_cache()
                 pipeline_state.update(status="failed",current_stage=None); return
         except Exception as e:
             pipeline_state["stages"][stage] = {"status":"fail","elapsed":0,"error":str(e)}
+            reset_db_conn()
+            bust_read_cache()
             pipeline_state.update(status="failed"); return
         pipeline_state["elapsed"] = round(time.monotonic()-t0, 1)
     pipeline_state.update(status="complete",current_stage=None,elapsed=round(time.monotonic()-t0,1))
     pipeline_state["log"].append(f"[{datetime.now().strftime('%H:%M:%S')}] Pipeline complete")
+    reset_db_conn()
+    bust_read_cache()
 
 # ── Standard routes ────────────────────────────────────────────────
 @app.get("/api/health")
@@ -134,6 +286,7 @@ class RunRequest(BaseModel):
 @app.post("/api/pipeline/run")
 def run_pipeline(req: RunRequest, background_tasks: BackgroundTasks):
     if pipeline_state["status"] == "running": raise HTTPException(400,"Pipeline already running")
+    reset_db_conn()
     pipeline_state["stages"] = {}; pipeline_state["log"] = []
     if req.narrate_focus: os.environ["NARRATE_FOCUS"] = req.narrate_focus
     background_tasks.add_task(run_pipeline_bg, req.start_stage)
@@ -142,60 +295,104 @@ def run_pipeline(req: RunRequest, background_tasks: BackgroundTasks):
 @app.post("/api/pipeline/reset")
 def reset_pipeline():
     if pipeline_state["status"] == "running": raise HTTPException(400,"Cannot reset while running")
+    reset_db_conn()
     for p in [DB_PATH,*list((ARTIFACTS/"charts").glob("*.png")),*list((ARTIFACTS/"decks").glob("*.pptx")),
               *list((ARTIFACTS/"models").glob("*")),*list((ARTIFACTS/"parquet").glob("*.parquet")),
               *list((ARTIFACTS/"narration").glob("*.json")),*list((ARTIFACTS/"manifests").glob("*.json"))]:
         try: p.unlink()
         except: pass
     pipeline_state.update(status="idle",current_stage=None,stages={},log=[],elapsed=0)
+    bust_read_cache()
     return {"message":"Pipeline reset"}
 
-@app.get("/api/kpis")
-def get_kpis():
+def _build_kpis():
     if not table_exists("waterfall_fact"): return {"available":False}
     rows = safe_query("SELECT ROUND(SUM(list_price),2),ROUND(SUM(pocket_price),2),ROUND(AVG(total_leakage_pct)*100,2),COUNT(*),COUNT(DISTINCT customer_id),COUNT(DISTINCT product_id) FROM main.waterfall_fact")
     if not rows: return {"available":False}
     r = rows[0]; mm = load_manifest("model_metrics")
     return {"available":True,"total_list":r[0]or 0,"total_pocket":r[1]or 0,"leakage_dollars":round((r[0]or 0)-(r[1]or 0),2),"avg_leakage_pct":r[2]or 0,"total_orders":r[3]or 0,"customers":r[4]or 0,"products":r[5]or 0,"xgb_r2":mm.get("xgb",{}).get("r2_test"),"xgb_rmse":mm.get("xgb",{}).get("rmse_test")}
 
-@app.get("/api/waterfall")
-def get_waterfall():
+@app.get("/api/kpis")
+def get_kpis(request: Request):
+    return cached_response(request, "kpis", _build_kpis)
+
+def _build_waterfall():
     if not table_exists("waterfall_fact"): return {"available":False}
     rows = safe_query("SELECT ROUND(AVG(list_price),2),ROUND(AVG(invoice_discount_amt),2),ROUND(AVG(invoice_price),2),ROUND(AVG(freight_absorption_amt),2),ROUND(AVG(payment_terms_adj_amt),2),ROUND(AVG(pocket_price),2),ROUND(AVG(total_leakage_pct)*100,2),ROUND(SUM(list_price),2),ROUND(SUM(pocket_price),2),ROUND(SUM(invoice_discount_amt),2),ROUND(SUM(freight_absorption_amt),2),ROUND(SUM(payment_terms_adj_amt),2) FROM main.waterfall_fact")
     if not rows: return {"available":False}
     r = rows[0]
     return {"available":True,"avg":{"list_price":r[0],"invoice_discount":r[1],"invoice_price":r[2],"freight_absorption":r[3],"terms_adjustment":r[4],"pocket_price":r[5],"leakage_pct":r[6]},"totals":{"list":r[7],"pocket":r[8],"discount":r[9],"freight":r[10],"terms":r[11]}}
 
-@app.get("/api/leakage/top")
-def get_top_leakage(limit: int = 20):
-    if not table_exists("waterfall_fact"): return {"available":False,"rows":[]}
-    rows = safe_query(f"SELECT order_id,customer_id,product_id,payment_terms,ROUND(list_price,2),ROUND(pocket_price_pct*100,1),ROUND(total_leakage_pct*100,1),ROUND(leakage_score,0) FROM main.waterfall_fact WHERE leakage_score IS NOT NULL ORDER BY leakage_score DESC LIMIT {limit}")
-    cols = ["order_id","customer_id","product_id","payment_terms","list_price","pocket_pct","leakage_pct","score"]
-    return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
+@app.get("/api/waterfall")
+def get_waterfall(request: Request):
+    return cached_response(request, "waterfall", _build_waterfall)
 
-@app.get("/api/leakage/by-segment")
-def leakage_by_segment():
+@app.get("/api/leakage/top")
+def get_top_leakage(request: Request, limit: int = 20):
+    limit = max(1, min(int(limit), 500))
+    def _build():
+        if not table_exists("waterfall_fact"):
+            return {"available":False,"rows":[],"scores_from_model":False}
+        n_chk = safe_query("SELECT COUNT(*) FROM main.waterfall_fact WHERE list_price > 0")
+        if not n_chk or n_chk[0][0] == 0:
+            return {"available":False,"rows":[],"scores_from_model":False}
+        cnt_m = safe_query("SELECT COUNT(*) FROM main.waterfall_fact WHERE list_price > 0 AND leakage_score IS NOT NULL")
+        scores_from_model = bool(cnt_m and cnt_m[0] and cnt_m[0][0] > 0)
+        # Before train_model, leakage_score is NULL — still show worst leakage by total_leakage_pct using a readable 0–100 score column.
+        rows = safe_query(f"""
+            SELECT order_id,customer_id,product_id,payment_terms,
+                ROUND(list_price,2),
+                ROUND(pocket_price_pct*100,1),
+                ROUND(total_leakage_pct*100,1),
+                ROUND(COALESCE(leakage_score, LEAST(total_leakage_pct * 100, 100)), 0)
+            FROM main.waterfall_fact
+            WHERE list_price > 0
+            ORDER BY COALESCE(leakage_score, LEAST(total_leakage_pct * 100, 100)) DESC
+            LIMIT {limit}
+        """)
+        cols = ["order_id","customer_id","product_id","payment_terms","list_price","pocket_pct","leakage_pct","score"]
+        return {"available":True,"scores_from_model":scores_from_model,"rows":[dict(zip(cols,r)) for r in rows]}
+    return cached_response(request, f"leakage_top:{limit}", _build)
+
+def _build_leakage_by_segment():
     if not view_exists("vw_customer_segment"): return {"available":False,"rows":[]}
     rows = safe_query("SELECT CASE WHEN customer_id LIKE 'CUST-ENT%' THEN 'Enterprise' WHEN customer_id LIKE 'CUST-MID%' THEN 'Mid-market' ELSE 'Small business' END AS seg,COUNT(*),ROUND(AVG(pocket_price_pct)*100,1),ROUND(AVG(total_leakage_amt/NULLIF(total_list_revenue,0))*100,1),ROUND(SUM(total_leakage_amt)/1e6,2) FROM main.vw_customer_segment GROUP BY 1 ORDER BY 4 DESC")
     cols = ["segment","customers","avg_pocket_pct","leakage_pct","leakage_M"]
     return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
 
-@app.get("/api/leakage/by-payment-terms")
-def leakage_by_terms():
+@app.get("/api/leakage/by-segment")
+def leakage_by_segment(request: Request):
+    return cached_response(request, "leakage_segment", _build_leakage_by_segment)
+
+def _build_leakage_by_terms():
     if not table_exists("waterfall_fact"): return {"available":False,"rows":[]}
-    rows = safe_query("SELECT payment_terms,COUNT(*),ROUND(AVG(pocket_price_pct)*100,1),ROUND(AVG(total_leakage_pct)*100,1),ROUND(AVG(leakage_score),1) FROM main.waterfall_fact WHERE payment_terms IS NOT NULL AND leakage_score IS NOT NULL GROUP BY payment_terms ORDER BY 4 DESC")
+    rows = safe_query("""
+        SELECT payment_terms,COUNT(*),ROUND(AVG(pocket_price_pct)*100,1),
+            ROUND(AVG(total_leakage_pct)*100,1),
+            ROUND(AVG(COALESCE(leakage_score, LEAST(total_leakage_pct * 100, 100))), 1)
+        FROM main.waterfall_fact
+        WHERE payment_terms IS NOT NULL AND list_price > 0
+        GROUP BY payment_terms
+        ORDER BY 4 DESC
+    """)
     cols = ["payment_terms","orders","avg_pocket_pct","avg_leakage_pct","avg_score"]
     return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
 
-@app.get("/api/products/top-leakage")
-def top_leakage_products(limit: int = 15):
-    if not view_exists("vw_product_margin"): return {"available":False,"rows":[]}
-    rows = safe_query(f"SELECT product_id,ROUND(leakage_amt/1e3,1),ROUND(avg_pocket_price_pct*100,1),ROUND(leakage_pct*100,1),order_count FROM main.vw_product_margin ORDER BY leakage_amt DESC LIMIT {limit}")
-    cols = ["product_id","leakage_K","pocket_pct","leakage_pct","order_count"]
-    return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
+@app.get("/api/leakage/by-payment-terms")
+def leakage_by_terms(request: Request):
+    return cached_response(request, "leakage_terms", _build_leakage_by_terms)
 
-@app.get("/api/insights")
-def get_insights():
+@app.get("/api/products/top-leakage")
+def top_leakage_products(request: Request, limit: int = 15):
+    limit = max(1, min(int(limit), 200))
+    def _build():
+        if not view_exists("vw_product_margin"): return {"available":False,"rows":[]}
+        rows = safe_query(f"SELECT product_id,ROUND(leakage_amt/1e3,1),ROUND(avg_pocket_price_pct*100,1),ROUND(leakage_pct*100,1),order_count FROM main.vw_product_margin ORDER BY leakage_amt DESC LIMIT {limit}")
+        cols = ["product_id","leakage_K","pocket_pct","leakage_pct","order_count"]
+        return {"available":True,"rows":[dict(zip(cols,r)) for r in rows]}
+    return cached_response(request, f"products_top:{limit}", _build)
+
+def _build_insights():
     narr = ARTIFACTS/"narration"
     if not narr.exists(): return {"available":False,"versions":[],"current":[]}
     versions = []
@@ -207,10 +404,17 @@ def get_insights():
     if not versions: return {"available":False,"versions":[],"current":[]}
     return {"available":True,"versions":versions,"current":versions[-1]["insights"]}
 
-@app.get("/api/model/metrics")
-def model_metrics():
+@app.get("/api/insights")
+def get_insights(request: Request):
+    return cached_response(request, "insights", _build_insights)
+
+def _build_model_metrics():
     mm = load_manifest("model_metrics")
     return {"available":bool(mm),**mm} if mm else {"available":False}
+
+@app.get("/api/model/metrics")
+def model_metrics(request: Request):
+    return cached_response(request, "model_metrics", _build_model_metrics)
 
 @app.get("/api/outputs")
 def list_outputs():
@@ -233,9 +437,23 @@ def download_file(category: str, filename: str):
 
 @app.post("/api/upload-csv")
 async def upload_csv(file: UploadFile = File(...)):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    dest = DATA_DIR/file.filename; content = await file.read(); dest.write_bytes(content)
-    return {"message":f"Uploaded {file.filename} ({len(content)//1024} KB)"}
+    safe_name = _safe_csv_filename(file.filename)
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        log.exception("upload-csv: cannot mkdir %s", DATA_DIR)
+        raise HTTPException(status_code=500, detail=f"Cannot create upload directory: {e}") from e
+    dest = DATA_DIR / safe_name
+    try:
+        content = await file.read()
+        dest.write_bytes(content)
+    except OSError as e:
+        log.exception("upload-csv: cannot write %s", dest)
+        raise HTTPException(status_code=500, detail=f"Cannot save file: {e}") from e
+    except Exception as e:
+        log.exception("upload-csv failed")
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    return {"message": f"Uploaded {safe_name} ({len(content) // 1024} KB)"}
 
 # ══════════════════════════════════════════════════════════════════
 # FEATURE 1 — Live AI Pipeline Repair
@@ -255,13 +473,14 @@ async def fix_stage(req: FixRequest):
         raise HTTPException(400, f"Stage '{req.stage}' has not failed")
     error_text  = stage_info.get("error","Unknown error")
     script_name = SCRIPT_NAME_MAP.get(req.stage, req.stage)
-    script_path = BASE_DIR/"scripts"/f"{script_name}.py"
-    script_text = script_path.read_text()[:3000] if script_path.exists() else "Script not found."
+    script_path = SCRIPT_DIR/f"{script_name}.py"
+    script_text = await asyncio.to_thread(lambda: script_path.read_text()[:3000] if script_path.exists() else "Script not found.")
     table_sample = ""
     table_map = {"ingest":"raw_invoices","waterfall":"waterfall_fact","train_model":"waterfall_fact","narrate":"waterfall_fact"}
-    if req.stage in table_map and table_exists(table_map[req.stage]):
-        df = safe_df(f"SELECT * FROM main.{table_map[req.stage]} LIMIT 5")
+    if req.stage in table_map and await asyncio.to_thread(table_exists, table_map[req.stage]):
+        df = await asyncio.to_thread(safe_df, f"SELECT * FROM main.{table_map[req.stage]} LIMIT 5")
         if not df.empty: table_sample = f"\nSample data:\n{df.to_string()}"
+    db_schema = await asyncio.to_thread(get_db_schema)
     prompt = f"""You are an expert Python/DuckDB data engineer fixing a broken pipeline stage.
 
 Stage: {req.stage}
@@ -272,7 +491,7 @@ Script ({script_path.name}):
 {script_text}
 
 Database schema:
-{get_db_schema()}
+{db_schema}
 {table_sample}
 
 Respond with:
@@ -316,12 +535,13 @@ class NLQueryRequest(BaseModel):
 
 @app.post("/api/query/nl")
 async def natural_language_query(req: NLQueryRequest):
-    if not table_exists("waterfall_fact"):
+    if not await asyncio.to_thread(table_exists, "waterfall_fact"):
         raise HTTPException(400,"Run the pipeline first.")
+    db_schema = await asyncio.to_thread(get_db_schema)
     prompt = f"""You are a DuckDB SQL expert. Translate this question into a DuckDB SQL query.
 
 Schema:
-{get_db_schema()}
+{db_schema}
 
 Key facts:
 - pocket_price_pct = pocket retained (0-1), total_leakage_pct = 1 - pocket_price_pct
@@ -334,15 +554,16 @@ Question: {req.question}
 Respond ONLY with JSON (no markdown):
 {{"sql":"SELECT ... FROM main.waterfall_fact ... LIMIT 100","explanation":"...","chart_type":"table"|"bar"|"line"|"number"}}"""
     try:
-        resp = AI_CLIENT.messages.create(model="claude-sonnet-4-5",max_tokens=800,messages=[{"role":"user","content":prompt}])
+        resp = await asyncio.to_thread(
+            lambda: AI_CLIENT.messages.create(model="claude-sonnet-4-5",max_tokens=800,messages=[{"role":"user","content":prompt}])
+        )
         raw = resp.content[0].text.strip().lstrip("```json").lstrip("```").rstrip("```").strip()
         parsed = json.loads(raw)
         c = get_conn()
         if not c: raise HTTPException(500,"Database not available")
         try:
-            df = c.execute(parsed["sql"]).df(); c.close()
+            df = await asyncio.to_thread(lambda: c.execute(parsed["sql"]).df())
         except Exception as e:
-            c.close()
             return {"success":False,"error":f"SQL error: {e}","sql":parsed.get("sql",""),"explanation":parsed.get("explanation","")}
         records = df.head(100).to_dict(orient="records")
         for rec in records:
@@ -361,7 +582,7 @@ class ExplainRequest(BaseModel):
 
 @app.post("/api/explain")
 async def explain_chart(req: ExplainRequest):
-    kpis = get_kpis()
+    kpis = _build_kpis()
     ctx_map = {
         "waterfall":"Pocket-price waterfall showing list→pocket erosion through discounts, freight, terms.",
         "heatmap":"Customer × product leakage heatmap.",
@@ -425,6 +646,7 @@ Generate 6 executive insights grounded in the numbers. Respond ONLY with JSON:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         out = ARTIFACTS/"narration"/f"insights_{req.focus}_{ts}.json"
         out.write_text(json.dumps(result,indent=2))
+        bust_read_cache()
         return {"success":True,"focus":req.focus,"insights":result["insights"],"saved_as":out.name}
     except Exception as e:
         raise HTTPException(500,f"Regeneration failed: {e}")
@@ -440,11 +662,11 @@ class ReportRequest(BaseModel):
 @app.post("/api/outputs/generate-report")
 async def generate_report(req: ReportRequest):
     if not table_exists("waterfall_fact"): raise HTTPException(400,"Run pipeline first.")
-    kpis  = get_kpis()
-    segs  = leakage_by_segment()
-    terms = leakage_by_terms()
-    mm    = model_metrics()
-    ins   = get_insights()
+    kpis  = _build_kpis()
+    segs  = _build_leakage_by_segment()
+    terms = _build_leakage_by_terms()
+    mm    = _build_model_metrics()
+    ins   = _build_insights()
     cust  = ""
     if req.customer_id:
         r = safe_query(f"SELECT ROUND(AVG(total_leakage_pct)*100,1),ROUND(AVG(pocket_price_pct)*100,1),COUNT(*),ROUND(SUM(list_price)/1e3,1),MAX(leakage_score) FROM main.waterfall_fact WHERE customer_id='{req.customer_id}'")
@@ -530,7 +752,7 @@ async def wizard_start(req: WizardStart):
         raise HTTPException(400,f"Could not read CSV: {e}")
     session_id = f"wizard_{int(time.time())}"
     wizard_sessions[session_id] = {"csv_filename":req.csv_filename,"headers":headers,"sample":sample,"dtypes":dtypes,"history":[],"schema_map":{},"confirmed":False}
-    system = f"""You are a PriceIQ setup assistant mapping CSV columns to pipeline fields.
+    system = f"""You are a Yield S setup assistant mapping CSV columns to pipeline fields.
 CSV columns: {headers}  Sample: {json.dumps(sample)}  Types: {dtypes}
 Required fields: order_id, customer_id, product_id, list_price, discount_pct, freight_charge, payment_terms
 Make your best guess at the mapping and ask the user to confirm. Be friendly and brief."""
@@ -544,7 +766,7 @@ async def wizard_chat(req: WizardMessage):
     session = wizard_sessions.get(req.session_id)
     if not session: raise HTTPException(404,"Session not found. Start a new wizard session.")
     session["history"].append({"role":"user","content":req.message})
-    system = f"""You are a PriceIQ setup assistant. CSV: {session['csv_filename']} Columns: {session['headers']}
+    system = f"""You are a Yield S setup assistant. CSV: {session['csv_filename']} Columns: {session['headers']}
 Required: order_id, customer_id, product_id, list_price, discount_pct, freight_charge, payment_terms
 When user confirms mapping, respond with:
 <MAPPING_CONFIRMED>
@@ -559,8 +781,8 @@ When user confirms mapping, respond with:
             mj = reply.split("<MAPPING_CONFIRMED>")[1].split("</MAPPING_CONFIRMED>")[0].strip()
             mapping_confirmed = json.loads(mj)
             session["schema_map"] = mapping_confirmed; session["confirmed"] = True
-            (BASE_DIR/"scripts").mkdir(parents=True,exist_ok=True)
-            (BASE_DIR/"scripts"/"column_map.json").write_text(json.dumps({"column_map":{v:k for k,v in mapping_confirmed.items() if k!="discount_is_decimal"},"discount_multiplier":1.0 if mapping_confirmed.get("discount_is_decimal",True) else 0.01,"csv_filename":session["csv_filename"]},indent=2))
+            SCRIPT_DIR.mkdir(parents=True,exist_ok=True)
+            (SCRIPT_DIR/"column_map.json").write_text(json.dumps({"column_map":{v:k for k,v in mapping_confirmed.items() if k!="discount_is_decimal"},"discount_multiplier":1.0 if mapping_confirmed.get("discount_is_decimal",True) else 0.01,"csv_filename":session["csv_filename"]},indent=2))
         except Exception as e:
             mapping_confirmed = {"error":str(e)}
     clean_reply = reply.replace("<MAPPING_CONFIRMED>","").replace("</MAPPING_CONFIRMED>","").strip() if mapping_confirmed else reply

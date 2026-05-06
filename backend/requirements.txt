@@ -1,5 +1,5 @@
-# PriceIQ Backend Dependencies
-# Last updated: April 2026
+# Yield S Backend Dependencies
+# Last updated: May 2026
 
 # Web framework
 fastapi==0.136.0
@@ -7,6 +7,7 @@ uvicorn[standard]==0.44.0
 python-multipart==0.0.20
 python-dotenv==1.1.0
 pydantic==2.13.0
+cachetools==5.5.0
 
 # Database & data
 duckdb==1.5.0

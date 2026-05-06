@@ -1,16 +1,97 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom';
-import Overview      from './pages/Overview.jsx';
-import Waterfall     from './pages/Waterfall.jsx';
-import LeakageScores from './pages/LeakageScores.jsx';
-import ModelMetrics  from './pages/ModelMetrics.jsx';
-import Insights      from './pages/Insights.jsx';
-import Outputs       from './pages/Outputs.jsx';
-import Pipeline      from './pages/Pipeline.jsx';
-import AIQuery       from './pages/AIQuery.jsx';
-import ReportWriter  from './pages/ReportWriter.jsx';
-import SetupWizard   from './pages/SetupWizard.jsx';
+import PipelineOutputSync from './components/PipelineOutputSync.jsx';
 import './index.css';
+
+function loadPage(importer) {
+  return lazy(() =>
+    importer().catch((err) => {
+      console.error('Chunk load failed — refresh the page or re-run npm install.', err);
+      return {
+        default: function ChunkError() {
+          return (
+            <div className="empty-state" style={{ minHeight: 240 }}>
+              <div className="empty-title">Could not load this screen</div>
+              <div className="empty-sub" style={{ maxWidth: 420 }}>
+                A JavaScript chunk failed to load (often a stale dev-server cache or network interruption).
+                Refresh the page. If it persists, stop the dev server and run <code className="mono">npm install</code> then <code className="mono">npm start</code> again.
+              </div>
+            </div>
+          );
+        },
+      };
+    })
+  );
+}
+
+const Overview      = loadPage(() => import('./pages/Overview.jsx'));
+const Waterfall     = loadPage(() => import('./pages/Waterfall.jsx'));
+const LeakageScores = loadPage(() => import('./pages/LeakageScores.jsx'));
+const ModelMetrics  = loadPage(() => import('./pages/ModelMetrics.jsx'));
+const Insights      = loadPage(() => import('./pages/Insights.jsx'));
+const Outputs       = loadPage(() => import('./pages/Outputs.jsx'));
+const Pipeline      = loadPage(() => import('./pages/Pipeline.jsx'));
+const AIQuery       = loadPage(() => import('./pages/AIQuery.jsx'));
+const ReportWriter  = loadPage(() => import('./pages/ReportWriter.jsx'));
+const SetupWizard   = loadPage(() => import('./pages/SetupWizard.jsx'));
+
+function RouteFallback() {
+  return (
+    <div
+      className="route-loading-fallback"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '64px 24px',
+        minHeight: 200,
+        color: 'var(--text-secondary)',
+      }}
+    >
+      <span className="spinner" style={{ width: 28, height: 28 }} />
+      <p style={{ marginTop: 20, fontSize: 13, fontWeight: 500 }}>Loading…</p>
+    </div>
+  );
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { err: null };
+  }
+  static getDerivedStateFromError(err) {
+    return { err };
+  }
+  componentDidCatch(err, info) {
+    console.error('React render error:', err, info);
+  }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="empty-state" style={{ minHeight: '60vh' }}>
+          <div className="empty-title">Something went wrong</div>
+          <pre
+            className="mono"
+            style={{
+              marginTop: 12,
+              textAlign: 'left',
+              maxWidth: 560,
+              padding: 14,
+              background: 'var(--surface-3)',
+              borderRadius: 'var(--radius)',
+              fontSize: 11,
+              whiteSpace: 'pre-wrap',
+            }}
+          >
+            {String(this.state.err?.message || this.state.err)}
+          </pre>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const NAV = [
   { to: '/',          label: 'Overview',        icon: 'grid',         section: 'Analytics' },
@@ -52,10 +133,10 @@ function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <span className="brand-mark">P</span>
+        <img src="/assets/yield-s-logo.png" alt="Yield S" className="brand-logo" />
         <div>
-          <div className="brand-name">PriceIQ</div>
-          <div className="brand-sub">Pricing Analytics</div>
+          <div className="brand-name">Yield S</div>
+          <div className="brand-sub">Win on Price. Everytime.</div>
         </div>
       </div>
       <nav className="sidebar-nav">
@@ -72,8 +153,8 @@ function Sidebar() {
         ))}
       </nav>
       <div className="sidebar-footer">
-        <div className="footer-info">B2B Manufacturing</div>
-        <div className="footer-info muted">Claude Code + DuckDB</div>
+        <div className="footer-info">B2B Pricing Intelligence</div>
+        <div className="footer-info muted">Powered by Claude</div>
       </div>
     </aside>
   );
@@ -96,23 +177,28 @@ function TopBar() {
 export default function App() {
   return (
     <BrowserRouter>
+      <PipelineOutputSync />
       <div className="app-shell">
         <Sidebar />
         <div className="main-area">
           <TopBar />
           <main className="content">
-            <Routes>
-              <Route path="/"          element={<Overview />} />
-              <Route path="/pipeline"  element={<Pipeline />} />
-              <Route path="/waterfall" element={<Waterfall />} />
-              <Route path="/leakage"   element={<LeakageScores />} />
-              <Route path="/model"     element={<ModelMetrics />} />
-              <Route path="/insights"  element={<Insights />} />
-              <Route path="/query"     element={<AIQuery />} />
-              <Route path="/report"    element={<ReportWriter />} />
-              <Route path="/wizard"    element={<SetupWizard />} />
-              <Route path="/outputs"   element={<Outputs />} />
-            </Routes>
+            <AppErrorBoundary>
+              <Suspense fallback={<RouteFallback />}>
+                <Routes>
+                  <Route path="/"          element={<Overview />} />
+                  <Route path="/pipeline"  element={<Pipeline />} />
+                  <Route path="/waterfall" element={<Waterfall />} />
+                  <Route path="/leakage"   element={<LeakageScores />} />
+                  <Route path="/model"     element={<ModelMetrics />} />
+                  <Route path="/insights"  element={<Insights />} />
+                  <Route path="/query"     element={<AIQuery />} />
+                  <Route path="/report"    element={<ReportWriter />} />
+                  <Route path="/wizard"    element={<SetupWizard />} />
+                  <Route path="/outputs"   element={<Outputs />} />
+                </Routes>
+              </Suspense>
+            </AppErrorBoundary>
           </main>
         </div>
       </div>

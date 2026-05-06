@@ -9,11 +9,28 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:8000',
-        changeOrigin: true
-      }
-    }
+        changeOrigin: true,
+      },
+    },
   },
   build: {
-    outDir: 'build'
-  }
+    outDir: 'build',
+    target: 'es2020',
+    cssCodeSplit: true,
+    sourcemap: false,
+    reportCompressedSize: true,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'recharts':     ['recharts'],
+          'icons':        ['lucide-react'],
+        },
+      },
+    },
+  },
+  esbuild: {
+    legalComments: 'none',
+  },
 })

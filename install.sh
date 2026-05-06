@@ -1,5 +1,5 @@
 #!/bin/bash
-# PriceIQ Linux Installer & Uninstaller
+# Yield S Linux Installer & Uninstaller
 # Supports: Ubuntu 20+, Debian 11+, Fedora 38+, CentOS/RHEL 8+, Arch/Manjaro
 #
 # Install:   chmod +x install.sh && ./install.sh
@@ -13,7 +13,7 @@ MODE="${1:-install}"
 
 clear
 echo "╔══════════════════════════════════════════════════════════╗"
-echo "║           PriceIQ — Pricing Analytics Platform           ║"
+echo "║           Yield S — Pricing Analytics Platform           ║"
 if [ "$MODE" = "--uninstall" ]; then
 echo "║                  Linux Uninstaller                       ║"
 else
@@ -52,7 +52,7 @@ if [ "$MODE" = "--uninstall" ]; then
   DB_FILE="$SCRIPT_DIR/pricing.duckdb"
   ENV_FILE="$SCRIPT_DIR/.env"
   LAUNCHER="$SCRIPT_DIR/launch.sh"
-  DESKTOP_ENTRY="$HOME/.local/share/applications/priceiq.desktop"
+  DESKTOP_ENTRY="$HOME/.local/share/applications/yield-s.desktop"
 
   TOTAL=0
 
@@ -73,11 +73,11 @@ if [ "$MODE" = "--uninstall" ]; then
   show_item "$ENV_FILE"       ".env                     API key & config"
   show_item "$LOG"            "install.log              Installation log"
   show_item "$LAUNCHER"       "launch.sh                App launcher"
-  show_item "$DESKTOP_ENTRY"  "priceiq.desktop          App menu entry"
+  show_item "$DESKTOP_ENTRY"  "yield-s.desktop          App menu entry"
 
   if [ "$TOTAL" -eq 0 ]; then
     echo ""
-    echo "  Nothing found — PriceIQ does not appear to be installed here."
+    echo "  Nothing found — Yield S does not appear to be installed here."
     echo ""
     exit 0
   fi
@@ -151,7 +151,7 @@ if [ "$MODE" = "--uninstall" ]; then
     remove_item "$ENV_FILE"       ".env"
     remove_item "$LOG"            "install.log"
     remove_item "$LAUNCHER"       "launch.sh"
-    remove_item "$DESKTOP_ENTRY"  "priceiq.desktop"
+    remove_item "$DESKTOP_ENTRY"  "yield-s.desktop"
     # Refresh desktop database if available
     command -v update-desktop-database &>/dev/null && \
       update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
@@ -167,7 +167,7 @@ if [ "$MODE" = "--uninstall" ]; then
   echo "║  Source code and scripts are still in place.             ║"
   echo "║  To reinstall:  ./install.sh                             ║"
   else
-  echo "║  PriceIQ removed. Your data/raw/ CSVs were preserved.    ║"
+  echo "║  Yield S removed. Your data/raw/ CSVs were preserved.    ║"
   echo "║  To reinstall:  ./install.sh                             ║"
   fi
   echo "╚══════════════════════════════════════════════════════════╝"
@@ -321,10 +321,10 @@ cat > "$SCRIPT_DIR/launch.sh" << 'LAUNCHER'
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/.env" 2>/dev/null
 source "$SCRIPT_DIR/.venv/bin/activate" 2>/dev/null
-trap 'echo "Stopping PriceIQ..."; kill $(jobs -p) 2>/dev/null' EXIT
+trap 'echo "Stopping Yield S..."; kill $(jobs -p) 2>/dev/null' EXIT
 clear
 echo "╔══════════════════════════════════════════════╗"
-echo "║     PriceIQ — Starting up...                 ║"
+echo "║     Yield S — Starting up...                 ║"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 echo "  Frontend: http://localhost:3000  ← Open in browser"
@@ -344,13 +344,13 @@ LAUNCHER
 chmod +x "$SCRIPT_DIR/launch.sh"
 
 # Desktop entry
-DESKTOP_FILE="$HOME/.local/share/applications/priceiq.desktop"
+DESKTOP_FILE="$HOME/.local/share/applications/yield-s.desktop"
 mkdir -p "$(dirname "$DESKTOP_FILE")"
 cat > "$DESKTOP_FILE" << DESKTOP
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=PriceIQ
+Name=Yield S
 Comment=B2B Pricing Analytics Dashboard
 Exec=bash -c 'cd "$SCRIPT_DIR" && ./launch.sh'
 Terminal=true
@@ -372,7 +372,7 @@ echo "╚═══════════════════════�
 echo ""
 log "Installation complete: $(date)"
 
-printf "  Launch PriceIQ now? (y/n): "
+printf "  Launch Yield S now? (y/n): "
 read -r LAUNCH_NOW
 if [[ "$LAUNCH_NOW" == "y" || "$LAUNCH_NOW" == "Y" ]]; then
   exec "$SCRIPT_DIR/launch.sh"

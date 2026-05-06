@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-PriceIQ Universal Installer, Launcher & Uninstaller
+Yield S Universal Installer, Launcher & Uninstaller
 Works on macOS, Windows, and Linux.
 Requires Python 3.8+ (already installed on most systems).
 
@@ -8,7 +8,7 @@ Usage:
     python install.py             -- full install
     python install.py --launch    -- skip install, just launch
     python install.py --check     -- check what's installed
-    python install.py --uninstall -- remove PriceIQ from this machine
+    python install.py --uninstall -- remove Yield S from this machine
 """
 
 import argparse
@@ -58,7 +58,7 @@ def hdr(title):
 def banner(subtitle="Universal Installer  v1.0"):
     print()
     print(bold("╔══════════════════════════════════════════════════════════╗"))
-    print(bold("║           PriceIQ — Pricing Analytics Platform           ║"))
+    print(bold("║           Yield S — Pricing Analytics Platform           ║"))
     print(bold(f"║             {subtitle:<44}║"))
     print(bold("╚══════════════════════════════════════════════════════════╝"))
     print(f"  Platform: {OS} · Python {sys.version.split()[0]}")
@@ -273,7 +273,7 @@ def step_config():
         env["PIPELINE_BASE_DIR"] = os.path.expanduser(d) if d else str(SCRIPT_DIR)
         log(f"Pipeline directory: {env['PIPELINE_BASE_DIR']}", "ok")
 
-    ENV_FILE.write_text("# PriceIQ configuration\n" +
+    ENV_FILE.write_text("# Yield S configuration\n" +
                         "".join(f"{k}={v}\n" for k, v in env.items()))
 
 # ── Launcher ──────────────────────────────────────────────────────
@@ -297,7 +297,7 @@ def launch():
 
     print()
     print(bold("╔══════════════════════════════════════════════╗"))
-    print(bold("║       PriceIQ — Starting up...               ║"))
+    print(bold("║       Yield S — Starting up...               ║"))
     print(bold("╚══════════════════════════════════════════════╝"))
     print()
     print(f"  Backend:  {cyan('http://localhost:8000')}")
@@ -331,13 +331,13 @@ def launch():
         print("\n  Shutting down...")
         be_proc.terminate(); fe_proc.terminate()
         be_proc.wait(); fe_proc.wait()
-        print("  PriceIQ stopped.")
+        print("  Yield S stopped.")
 
 # ── Check ─────────────────────────────────────────────────────────
 
 def check():
     print()
-    print(bold("PriceIQ — Installation check"))
+    print(bold("Yield S — Installation check"))
     print()
 
     py_cmd  = find_python()
@@ -381,12 +381,12 @@ def uninstall():
     build_dir     = SCRIPT_DIR / "frontend" / "build"
     artifacts_dir = SCRIPT_DIR / "artifacts"
     db_file       = SCRIPT_DIR / "pricing.duckdb"
-    desktop_lnk   = Path.home() / "Desktop" / "PriceIQ.lnk"
-    desktop_entry = Path.home() / ".local" / "share" / "applications" / "priceiq.desktop"
+    desktop_lnk   = Path.home() / "Desktop" / "Yield S.lnk"
+    desktop_entry = Path.home() / ".local" / "share" / "applications" / "yield-s.desktop"
 
     launcher_paths = [
-        SCRIPT_DIR / "Launch PriceIQ.command",
-        SCRIPT_DIR / "Launch PriceIQ.bat",
+        SCRIPT_DIR / "Launch Yield S.command",
+        SCRIPT_DIR / "Launch Yield S.bat",
         SCRIPT_DIR / "launch.sh",
     ]
     found_launchers = [p for p in launcher_paths if p.exists()]
@@ -408,9 +408,9 @@ def uninstall():
         items.append(("launchers", found_launchers,
                       "Launcher files           " + ", ".join(p.name for p in found_launchers), 3))
     if IS_WIN and desktop_lnk.exists():
-        items.append(("shortcut", desktop_lnk,   "Desktop shortcut         PriceIQ.lnk", 3))
+        items.append(("shortcut", desktop_lnk,   "Desktop shortcut         Yield S.lnk", 3))
     if IS_LIN and desktop_entry.exists():
-        items.append(("desktop",  desktop_entry,  "App entry                priceiq.desktop", 3))
+        items.append(("desktop",  desktop_entry,  "App entry                yield-s.desktop", 3))
 
     # Compute sizes and filter to what actually exists
     present = []
@@ -422,7 +422,7 @@ def uninstall():
             present.append((item_id, existing, label, scope, sz))
 
     if not present:
-        print(yellow("  Nothing found to remove — PriceIQ does not appear to be installed here."))
+        print(yellow("  Nothing found to remove — Yield S does not appear to be installed here."))
         print()
         return
 
@@ -521,7 +521,7 @@ def uninstall():
         print(bold("║  Source code and scripts are still in place.             ║"))
         print(bold("║  To reinstall anytime:  python install.py                ║"))
     else:
-        print(bold("║  PriceIQ removed from this machine.                      ║"))
+        print(bold("║  Yield S removed from this machine.                      ║"))
         print(bold("║  Your data/raw/ CSV files were NOT deleted.              ║"))
         print(bold("║  To reinstall anytime:  python install.py                ║"))
     print(bold("╚══════════════════════════════════════════════════════════╝"))
@@ -534,19 +534,19 @@ def uninstall():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="PriceIQ — installer, launcher and uninstaller",
+        description="Yield S — installer, launcher and uninstaller",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 examples:
   python install.py               full install (first time)
   python install.py --launch      start the app
   python install.py --check       check installation status
-  python install.py --uninstall   remove PriceIQ from this machine
+  python install.py --uninstall   remove Yield S from this machine
         """
     )
     parser.add_argument("--launch",    action="store_true", help="Skip install, just launch")
     parser.add_argument("--check",     action="store_true", help="Show installation status")
-    parser.add_argument("--uninstall", action="store_true", help="Remove PriceIQ")
+    parser.add_argument("--uninstall", action="store_true", help="Remove Yield S")
     args = parser.parse_args()
 
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -594,7 +594,7 @@ examples:
     print(bold("╚══════════════════════════════════════════════════════════╝"))
     print()
 
-    if input("  Launch PriceIQ now? (y/n): ").strip().lower() == "y":
+    if input("  Launch Yield S now? (y/n): ").strip().lower() == "y":
         launch()
 
 

@@ -23,11 +23,22 @@ REQUIRED_COLS = {
     "list_price", "discount_pct", "freight_charge", "payment_terms"
 }
 
+def column_map_path() -> Path:
+    """Locate wizard mapping file regardless of PIPELINE_BASE_DIR layout."""
+    candidates = [
+        BASE_DIR / "scripts" / "column_map.json",
+        Path(__file__).parent / "column_map.json",
+    ]
+    for p in candidates:
+        if p.exists():
+            return p
+    return candidates[0]
+
 
 def find_csv() -> Path:
     """Return the most recently modified CSV in data/raw/."""
     # Check for a column_map.json pointing to a specific file
-    col_map_path = BASE_DIR / "scripts" / "column_map.json"
+    col_map_path = column_map_path()
     if col_map_path.exists():
         col_map = json.loads(col_map_path.read_text())
         named = DATA_DIR / col_map.get("csv_filename", "")
@@ -70,7 +81,7 @@ def ingest():
     csv_path = find_csv()
     print(f"  Loading: {csv_path.name}")
 
-    col_map_path = BASE_DIR / "scripts" / "column_map.json"
+    col_map_path = column_map_path()
     df = pd.read_csv(csv_path, low_memory=False)
     df = apply_column_map(df, col_map_path)
 
@@ -86,52 +97,45 @@ def ingest():
         )
 
     # ── Normalise types ────────────────────────────────────────────
-    df["list_price"]     = pd.to_numeric(df["list_price"],     errors="coerce").fillna(0.0)
-    df["discount_pct"]   = pd.to_numeric(df["discount_pct"],   errors="coerce").fillna(0.0)
+    df["list_price"]     = pd.to_numeric(df["list_price"], errors="coerce").fillna(0.0)
+    df["discount_pct"]   = pd.to_numeric(df["discount_pct"], errors="coerce").fillna(0.0)
     df["freight_charge"] = pd.to_numeric(df["freight_charge"], errors="coerce").fillna(0.0)
 
-    # Normalise discount: if median > 1, assume it's percentage-form (e.g. 10 = 10%)
-    if df["discount_pct"].median() > 1:
-        print("  Normalising discount_pct from percentage to decimal")
+    # Ensure discount_pct is in decimal form (0.0 - 1.0)
+    if df["discount_pct"].max() > 1.0:
         df["discount_pct"] = df["discount_pct"] / 100.0
 
-    df["discount_pct"]   = df["discount_pct"].clip(0, 1)
-    df["payment_terms"]  = df["payment_terms"].astype(str).str.strip().str.upper()
-    df["order_id"]       = df["order_id"].astype(str).str.strip()
-    df["customer_id"]    = df["customer_id"].astype(str).str.strip()
-    df["product_id"]     = df["product_id"].astype(str).str.strip()
-
-    # ── Parse order_date if present ────────────────────────────────
-    if "order_date" in df.columns:
-        df["order_date"] = pd.to_datetime(df["order_date"], errors="coerce")
-    else:
-        df["order_date"] = pd.Timestamp("2023-01-01")
-
     # ── Write to DuckDB ────────────────────────────────────────────
-    conn = duckdb.connect(str(DB_PATH))
-    conn.execute("DROP TABLE IF EXISTS main.raw_invoices")
-    conn.execute("CREATE TABLE main.raw_invoices AS SELECT * FROM df")
-    row_count = conn.execute("SELECT COUNT(*) FROM main.raw_invoices").fetchone()[0]
-    conn.close()
-    print(f"  Ingested {row_count:,} rows → main.raw_invoices")
+    con = duckdb.connect(str(DB_PATH))
+    con.execute("CREATE SCHEMA IF NOT EXISTS main")
+    con.execute("DROP TABLE IF EXISTS main.raw_invoices")
+    con.execute("CREATE TABLE main.raw_invoices AS SELECT * FROM df")
+    
+    row_count = con.execute("SELECT COUNT(*) FROM main.raw_invoices").fetchone()[0]
+    con.close()
 
-    # ── Profile manifest ───────────────────────────────────────────
-    profile = {
-        "csv_file":   csv_path.name,
-        "row_count":  row_count,
-        "columns":    list(df.columns),
-        "dtypes":     {c: str(t) for c, t in df.dtypes.items()},
-        "null_counts":{c: int(df[c].isna().sum()) for c in df.columns},
-        "discount_range": {
-            "min": float(df["discount_pct"].min()),
-            "max": float(df["discount_pct"].max()),
-            "mean": float(df["discount_pct"].mean()),
-        },
-        "elapsed_s":  round(time.monotonic() - t0, 2),
+    # ── Write data profile manifest ────────────────────────────────
+    manifest = {
+        "stage": "ingest",
+        "source_file": csv_path.name,
+        "row_count": row_count,
+        "columns": list(df.columns),
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "elapsed_seconds": round(time.monotonic() - t0, 2)
     }
-    (MANIFESTS / "data_profile.json").write_text(json.dumps(profile, indent=2))
-    print(f"  Profile manifest written — elapsed {profile['elapsed_s']}s")
+    
+    manifest_path = MANIFESTS / "data_profile.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+    
+    print(f"  Ingested {row_count:,} rows into main.raw_invoices")
+    print(f"  Manifest written to {manifest_path}")
+
+    return manifest
 
 
 if __name__ == "__main__":
-    ingest()
+    try:
+        ingest()
+    except Exception as e:
+        print(f"ERROR in ingest stage: {e}", file=sys.stderr)
+        sys.exit(1)

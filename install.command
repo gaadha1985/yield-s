@@ -1,5 +1,5 @@
 #!/bin/bash
-# PriceIQ macOS Installer & Uninstaller
+# Yield S macOS Installer & Uninstaller
 # Double-click in Finder to install, or run: ./install.command --uninstall
 # ─────────────────────────────────────────────────────────────────
 
@@ -12,7 +12,7 @@ trap 'echo ""; echo "Press any key to close..."; read -n1' EXIT
 
 clear
 echo "╔══════════════════════════════════════════════════════════╗"
-echo "║           PriceIQ — Pricing Analytics Platform           ║"
+echo "║           Yield S — Pricing Analytics Platform           ║"
 if [ "$MODE" = "--uninstall" ]; then
 echo "║                  macOS Uninstaller                       ║"
 else
@@ -51,7 +51,7 @@ if [ "$MODE" = "--uninstall" ]; then
   BUILD_DIR="$SCRIPT_DIR/frontend/build"
   ARTIFACTS_DIR="$SCRIPT_DIR/artifacts"
   DB_FILE="$SCRIPT_DIR/pricing.duckdb"
-  LAUNCHER="$SCRIPT_DIR/Launch PriceIQ.command"
+  LAUNCHER="$SCRIPT_DIR/Launch Yield S.command"
 
   TOTAL=0
   show_item() {
@@ -70,7 +70,7 @@ if [ "$MODE" = "--uninstall" ]; then
   show_item "$ARTIFACTS_DIR" "artifacts/               Charts, decks, models"
   show_item "$DB_FILE"       "pricing.duckdb           Invoice data"
   show_item "$SCRIPT_DIR/.env" ".env                   API key & config"
-  show_item "$LAUNCHER"      "Launch PriceIQ.command   App launcher"
+  show_item "$LAUNCHER"      "Launch Yield S.command   App launcher"
   show_item "$SCRIPT_DIR/launch.sh" "launch.sh         App launcher"
 
   echo ""
@@ -140,10 +140,10 @@ if [ "$MODE" = "--uninstall" ]; then
   if [ "$CHOICE" -ge 3 ]; then
     remove_item "$SCRIPT_DIR/.env"  ".env"
     remove_item "$LOG"              "install.log"
-    remove_item "$LAUNCHER"         "Launch PriceIQ.command"
+    remove_item "$LAUNCHER"         "Launch Yield S.command"
     remove_item "$SCRIPT_DIR/launch.sh" "launch.sh"
     # Remove macOS application entry if present
-    rm -f "$HOME/.local/share/applications/priceiq.desktop" 2>/dev/null || true
+    rm -f "$HOME/.local/share/applications/yield-s.desktop" 2>/dev/null || true
   fi
 
   echo ""
@@ -156,7 +156,7 @@ if [ "$MODE" = "--uninstall" ]; then
   echo "║  Source code and scripts are still in place.             ║"
   echo "║  To reinstall:  ./install.command                        ║"
   else
-  echo "║  PriceIQ removed. CSV data in data/raw/ preserved.       ║"
+  echo "║  Yield S removed. CSV data in data/raw/ preserved.       ║"
   echo "║  To reinstall:  ./install.command                        ║"
   fi
   echo "╚══════════════════════════════════════════════════════════╝"
@@ -265,15 +265,15 @@ ok "Pipeline directory: $PIPELINE_DIR"
 
 hdr "Creating launchers"
 
-cat > "$SCRIPT_DIR/Launch PriceIQ.command" << 'LAUNCHER'
+cat > "$SCRIPT_DIR/Launch Yield S.command" << 'LAUNCHER'
 #!/bin/bash
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/.env" 2>/dev/null
 source "$SCRIPT_DIR/.venv/bin/activate" 2>/dev/null
-trap 'kill $(jobs -p) 2>/dev/null; echo "PriceIQ stopped."; read -n1' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; echo "Yield S stopped."; read -n1' EXIT
 clear
 echo "╔══════════════════════════════════════════════╗"
-echo "║     PriceIQ — Starting up...                 ║"
+echo "║     Yield S — Starting up...                 ║"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 echo "  Frontend: http://localhost:3000  ← Open in browser"
@@ -290,15 +290,15 @@ sleep 3 && open "http://localhost:3000" &
 (cd "$SCRIPT_DIR/frontend" && BROWSER=none NODE_OPTIONS="--no-deprecation" npm start 2>&1 | sed 's/^/[frontend] /') &
 wait
 LAUNCHER
-chmod +x "$SCRIPT_DIR/Launch PriceIQ.command"
-ok "Created: 'Launch PriceIQ.command'"
+chmod +x "$SCRIPT_DIR/Launch Yield S.command"
+ok "Created: 'Launch Yield S.command'"
 
 echo ""
 echo "╔══════════════════════════════════════════════════════════╗"
 echo "║             Installation Complete!                       ║"
 echo "╠══════════════════════════════════════════════════════════╣"
 echo "║                                                          ║"
-echo "║  Start:     Double-click 'Launch PriceIQ.command'        ║"
+echo "║  Start:     Double-click 'Launch Yield S.command'        ║"
 echo "║  Uninstall: ./install.command --uninstall                ║"
 echo "║                                                          ║"
 echo "║  Opens at:  http://localhost:3000                        ║"
@@ -306,8 +306,8 @@ echo "╚═══════════════════════�
 echo ""
 log "Installation complete: $(date)"
 
-printf "  Launch PriceIQ now? (y/n): "
+printf "  Launch Yield S now? (y/n): "
 read -r LAUNCH_NOW
 if [[ "$LAUNCH_NOW" == "y" || "$LAUNCH_NOW" == "Y" ]]; then
-  open "$SCRIPT_DIR/Launch PriceIQ.command"
+  open "$SCRIPT_DIR/Launch Yield S.command"
 fi

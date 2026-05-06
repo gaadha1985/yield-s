@@ -3,37 +3,54 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --navy-950: #040F1E;
+  /* Yield S brand tokens — single source of truth */
+  --ys-teal:        #0FA87A;
+  --ys-blue:        #3B6FD4;
+  --ys-navy:        #0D1F3C;
+  --ys-navy-mid:    #133058;
+  --ys-risk-red:    #DE4A4A;
+  --ys-warn-amber:  #EFA020;
+  --ys-success:     #0FA87A;
+  --ys-bg:          #F4F6FB;
+  --ys-surface:     #FFFFFF;
+  --ys-border:      #E2E8F4;
+  --ys-muted:       #7A8AA0;
+  --ys-text:        #1A2B45;
+  --ys-grad-brand:  linear-gradient(135deg, #0FA87A 0%, #3B6FD4 100%);
+  --ys-grad-card:   linear-gradient(180deg, #FFFFFF 0%, #F8FAFF 100%);
+
+  /* Legacy palette aliased onto Yield S tokens (back-compat for components) */
+  --navy-950: var(--ys-navy);
   --navy-900: #071428;
   --navy-800: #0C2040;
-  --navy-700: #133058;
+  --navy-700: var(--ys-navy-mid);
   --navy-600: #1A4070;
-  --navy-400: #3D7CC9;
+  --navy-400: var(--ys-blue);
   --navy-200: #8FBDE8;
   --navy-100: #C4DCEF;
 
-  --teal-500: #0FA87A;
+  --teal-500: var(--ys-teal);
   --teal-400: #1DC494;
   --teal-100: #C2EEE1;
   --teal-50:  #EDFAF5;
 
   --amber-500: #C47C0A;
-  --amber-400: #EFA020;
+  --amber-400: var(--ys-warn-amber);
   --amber-100: #FAE3A8;
   --amber-50:  #FEF9EC;
 
   --red-500:  #B83232;
-  --red-400:  #DE4A4A;
+  --red-400:  var(--ys-risk-red);
   --red-100:  #F9CCCC;
   --red-50:   #FDF1F1;
 
-  --surface:   #FFFFFF;
-  --surface-2: #F7F8FA;
+  --surface:   var(--ys-surface);
+  --surface-2: var(--ys-bg);
   --surface-3: #EEF0F5;
-  --border:    rgba(0,0,0,0.08);
-  --border-strong: rgba(0,0,0,0.14);
-  --text-primary:   #0D1117;
-  --text-secondary: #5A6272;
+  --border:    var(--ys-border);
+  --border-strong: rgba(13, 31, 60, 0.18);
+  --text-primary:   var(--ys-text);
+  --text-secondary: var(--ys-muted);
   --text-muted:     #9299A8;
   --text-on-dark:   rgba(255,255,255,0.9);
   --text-on-dark-2: rgba(255,255,255,0.5);
@@ -47,7 +64,18 @@
   --radius-lg: 14px;
 }
 
-html, body, #root { height: 100%; }
+html {
+  color-scheme: light;
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+#root {
+  min-height: 100%;
+  background: var(--ys-bg);
+}
 
 body {
   font-family: var(--font-sans);
@@ -59,6 +87,7 @@ body {
 
 .app-shell {
   display: flex;
+  min-height: 100%;
   height: 100%;
 }
 
@@ -80,6 +109,7 @@ body {
   gap: 10px;
   padding: 20px 16px 16px;
   border-bottom: 1px solid rgba(255,255,255,0.06);
+  background: var(--ys-grad-brand);
 }
 
 .brand-mark {
@@ -91,8 +121,18 @@ body {
   flex-shrink: 0;
 }
 
-.brand-name  { font-size: 15px; font-weight: 500; color: var(--text-on-dark); }
-.brand-sub   { font-size: 11px; color: var(--text-on-dark-2); margin-top: 1px; }
+.brand-logo {
+  width: 36px; height: 36px;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #fff;
+  padding: 2px;
+  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.18);
+}
+
+.brand-name  { font-size: 15px; font-weight: 500; color: #fff; letter-spacing: 0.02em; }
+.brand-sub   { font-size: 10.5px; color: rgba(255,255,255,0.85); margin-top: 2px; letter-spacing: 0.02em; }
 
 .sidebar-nav { flex: 1; padding: 12px 10px; overflow-y: auto; }
 
@@ -126,16 +166,20 @@ body {
 .main-area {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
+  max-height: 100vh;
   overflow: hidden;
+  background: var(--ys-bg);
 }
 
 .topbar {
   height: var(--topbar-h);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 var(--ys-border);
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 24px;
   flex-shrink: 0;
@@ -150,9 +194,12 @@ body {
 .status-label { font-size: 12px; color: var(--text-secondary); }
 
 .content {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 24px;
+  background: var(--ys-bg);
 }
 
 /* ── KPI cards ───────────────────────────────────────────────────────────── */
@@ -164,10 +211,11 @@ body {
 }
 
 .kpi-card {
-  background: var(--surface);
+  background: var(--ys-grad-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px;
+  box-shadow: 0 1px 2px rgba(13,31,60,0.04);
 }
 .kpi-label  { font-size: 11px; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; }
 .kpi-value  { font-size: 26px; font-weight: 500; line-height: 1; }
@@ -179,10 +227,11 @@ body {
 
 /* ── Cards ───────────────────────────────────────────────────────────────── */
 .card {
-  background: var(--surface);
+  background: var(--ys-grad-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 20px;
+  box-shadow: 0 1px 2px rgba(13,31,60,0.04);
 }
 .card-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -316,8 +365,12 @@ body {
   font-size: 13px; font-weight: 500; font-family: var(--font-sans);
   cursor: pointer; transition: all 0.15s; border: 1px solid transparent;
 }
-.btn-primary  { background: var(--navy-600); color: #fff; }
-.btn-primary:hover { background: var(--navy-800); }
+.btn-primary  {
+  background: var(--ys-grad-brand);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(13,31,60,0.18);
+}
+.btn-primary:hover { filter: brightness(1.05); box-shadow: 0 2px 6px rgba(13,31,60,0.22); }
 .btn-danger   { background: var(--red-50); color: var(--red-500); border-color: var(--red-100); }
 .btn-danger:hover { background: var(--red-100); }
 .btn-ghost    { background: transparent; color: var(--text-secondary); border-color: var(--border-strong); }

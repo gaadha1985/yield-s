@@ -1,22 +1,40 @@
-import React, { useState } from 'react';
+import React, { useState, memo } from 'react';
 import { useApi } from '../hooks/useApi.jsx';
 import axios from 'axios';
 
-function ScoreBar({ score }) {
-  const cls = score >= 80 ? 'high' : score >= 50 ? 'medium' : 'low';
+const ScoreBar = memo(function ScoreBar({ score }) {
+  const s = typeof score === 'number' && Number.isFinite(score) ? score : Number(score);
+  const v = Number.isFinite(s) ? Math.max(0, Math.min(100, s)) : 0;
+  const cls = v >= 80 ? 'high' : v >= 50 ? 'medium' : 'low';
   return (
     <div className="score-cell">
-      <div className="score-track"><div className={`score-fill ${cls}`} style={{ width: `${score}%` }} /></div>
-      <span className="score-num" style={{ color: score >= 80 ? 'var(--red-500)' : score >= 50 ? 'var(--amber-500)' : 'var(--teal-500)', fontWeight: 500 }}>{score}</span>
+      <div className="score-track"><div className={`score-fill ${cls}`} style={{ width: `${v}%` }} /></div>
+      <span className="score-num" style={{ color: v >= 80 ? 'var(--red-500)' : v >= 50 ? 'var(--amber-500)' : 'var(--teal-500)', fontWeight: 500 }}>{Number.isFinite(s) ? Math.round(s) : '—'}</span>
     </div>
   );
-}
+});
 
-function SegBadge({ customerId }) {
+const SegBadge = memo(function SegBadge({ customerId }) {
   if (customerId?.includes('-ENT-')) return <span className="badge ent">ENT</span>;
   if (customerId?.includes('-MID-')) return <span className="badge mid">MID</span>;
   return <span className="badge sma">SMA</span>;
-}
+});
+
+const LeakageRow = memo(function LeakageRow({ row }) {
+  return (
+    <tr>
+      <td className="mono" style={{ fontSize: 11 }}>{row.order_id}</td>
+      <td className="mono" style={{ fontSize: 11 }}>{row.customer_id}</td>
+      <td className="mono" style={{ fontSize: 11 }}>{row.product_id}</td>
+      <td><SegBadge customerId={row.customer_id} /></td>
+      <td className="mono">{row.payment_terms}</td>
+      <td>${row.list_price?.toFixed(2)}</td>
+      <td style={{ color: row.pocket_pct < 70 ? 'var(--red-500)' : 'var(--teal-500)', fontWeight: 500 }}>{row.pocket_pct}%</td>
+      <td><ScoreBar score={row.score} /></td>
+      <td><RecommendCell orderId={row.order_id} customerId={row.customer_id} score={row.score} /></td>
+    </tr>
+  );
+});
 
 function RecommendCell({ orderId, customerId, score }) {
   const [rec,     setRec]     = useState(null);
@@ -78,15 +96,19 @@ function RecommendCell({ orderId, customerId, score }) {
 
 export default function LeakageScores() {
   const [limit, setLimit] = useState(20);
-  const { data: top,  loading: tL } = useApi(`/leakage/top?limit=${limit}`, { interval: 30000 });
+  const { data: top,  loading: tL } = useApi(`/leakage/top?limit=${limit}`);
   const { data: segs, loading: sL } = useApi('/leakage/by-segment');
   const { data: prods,loading: pL } = useApi('/products/top-leakage?limit=10');
 
-  if (!top?.available && !tL) return (
+  if (tL || top == null) return (
+    <div style={{ textAlign: 'center', padding: 60 }}><span className="spinner" /></div>
+  );
+
+  if (!top?.available) return (
     <div className="empty-state">
       <div className="empty-icon">🎯</div>
-      <div className="empty-title">Leakage scores not yet computed</div>
-      <div className="empty-sub">Run pipeline stages through train_model to generate per-order scores.</div>
+      <div className="empty-title">No leakage data yet</div>
+      <div className="empty-sub">Run the pipeline at least through waterfall (and views for product tables). ML-based scores appear after train_model.</div>
     </div>
   );
 
@@ -96,6 +118,14 @@ export default function LeakageScores() {
 
   return (
     <div>
+      {top.scores_from_model === false && (
+        <div className="card" style={{ marginBottom: 16, borderLeft: '4px solid var(--amber-500)', background: 'var(--surface-2)' }}>
+          <div style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-secondary)' }}>
+            <strong style={{ color: 'var(--text-primary)' }}>Using leakage % scores</strong>{' '}
+            — Rankings reflect total leakage (% of list) until the <code className="mono">train_model</code> stage fills ML-based leakage scores (0–100).
+          </div>
+        </div>
+      )}
       <div className="grid-2" style={{ marginBottom: 16 }}>
         <div className="card">
           <div className="card-header">
@@ -158,19 +188,7 @@ export default function LeakageScores() {
             <table className="data-table">
               <thead><tr><th>Order ID</th><th>Customer</th><th>Product</th><th>Seg.</th><th>Terms</th><th>List $</th><th>Pocket %</th><th>Score</th><th>AI action</th></tr></thead>
               <tbody>
-                {rows.map(r => (
-                  <tr key={r.order_id}>
-                    <td className="mono" style={{ fontSize:11 }}>{r.order_id}</td>
-                    <td className="mono" style={{ fontSize:11 }}>{r.customer_id}</td>
-                    <td className="mono" style={{ fontSize:11 }}>{r.product_id}</td>
-                    <td><SegBadge customerId={r.customer_id} /></td>
-                    <td className="mono">{r.payment_terms}</td>
-                    <td>${r.list_price?.toFixed(2)}</td>
-                    <td style={{ color: r.pocket_pct < 70 ? 'var(--red-500)' : 'var(--teal-500)', fontWeight:500 }}>{r.pocket_pct}%</td>
-                    <td><ScoreBar score={r.score} /></td>
-                    <td><RecommendCell orderId={r.order_id} customerId={r.customer_id} score={r.score} /></td>
-                  </tr>
-                ))}
+                {rows.map(r => <LeakageRow key={r.order_id} row={r} />)}
               </tbody>
             </table>
           </div>

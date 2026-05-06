@@ -9,7 +9,7 @@ const CAT_CONFIG = {
 };
 
 export default function Outputs() {
-  const { data, loading, refetch } = useApi('/outputs', { interval: 10000 });
+  const { data, loading } = useApi('/outputs');
 
   const files = data?.files || [];
   const grouped = files.reduce((acc, f) => {

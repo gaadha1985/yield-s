@@ -1,4 +1,4 @@
-# PriceIQ Windows Installer & Uninstaller
+# Yield S Windows Installer & Uninstaller
 # Right-click → "Run with PowerShell"
 # To uninstall: Right-click → "Run with PowerShell" and choose Uninstall
 # ────────────────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ Add-Content $LogFile "`n=== $(Get-Date) ==="
 
 Clear-Host
 Write-Host "╔══════════════════════════════════════════════════════════╗" -ForegroundColor Blue
-Write-Host "║           PriceIQ — Pricing Analytics Platform           ║" -ForegroundColor Blue
+Write-Host "║           Yield S — Pricing Analytics Platform           ║" -ForegroundColor Blue
 if ($Uninstall) {
 Write-Host "║                  Windows Uninstaller                     ║" -ForegroundColor Blue
 } else {
@@ -54,8 +54,8 @@ if ($Uninstall) {
     $ArtifactsDir = "$ScriptDir\artifacts"
     $DbFile       = "$ScriptDir\pricing.duckdb"
     $EnvFile      = "$ScriptDir\.env"
-    $DesktopLnk   = "$env:USERPROFILE\Desktop\PriceIQ.lnk"
-    $LauncherBat  = "$ScriptDir\Launch PriceIQ.bat"
+    $DesktopLnk   = "$env:USERPROFILE\Desktop\Yield S.lnk"
+    $LauncherBat  = "$ScriptDir\Launch Yield S.bat"
 
     $items = @(
         @{Path=$VenvDir;        Label=".venv\                   Python packages";      Scope=1},
@@ -65,8 +65,8 @@ if ($Uninstall) {
         @{Path=$DbFile;         Label="pricing.duckdb           Invoice data";         Scope=2},
         @{Path=$EnvFile;        Label=".env                     API key & config";     Scope=3},
         @{Path=$LogFile;        Label="install.log              Installation log";     Scope=3},
-        @{Path=$LauncherBat;    Label="Launch PriceIQ.bat       App launcher";         Scope=3},
-        @{Path=$DesktopLnk;     Label="Desktop shortcut         PriceIQ.lnk";          Scope=3}
+        @{Path=$LauncherBat;    Label="Launch Yield S.bat       App launcher";         Scope=3},
+        @{Path=$DesktopLnk;     Label="Desktop shortcut         Yield S.lnk";          Scope=3}
     )
 
     $totalBytes = 0
@@ -80,7 +80,7 @@ if ($Uninstall) {
 
     if ($totalBytes -eq 0) {
         Write-Host ""
-        Write-Host "  Nothing found to remove — PriceIQ does not appear to be installed here." -ForegroundColor Yellow
+        Write-Host "  Nothing found to remove — Yield S does not appear to be installed here." -ForegroundColor Yellow
         Write-Host ""
         Read-Host "  Press Enter to close"
         exit 0
@@ -158,7 +158,7 @@ if ($Uninstall) {
     Write-Host "║  Source code still in place.                             ║" -ForegroundColor Green
     Write-Host "║  To reinstall: Right-click install.ps1 → Run             ║" -ForegroundColor Green
     } else {
-    Write-Host "║  PriceIQ removed. Your data\raw\ CSVs were kept.         ║" -ForegroundColor Green
+    Write-Host "║  Yield S removed. Your data\raw\ CSVs were kept.         ║" -ForegroundColor Green
     Write-Host "║  To reinstall: Right-click install.ps1 → Run             ║" -ForegroundColor Green
     }
     Write-Host "╚══════════════════════════════════════════════════════════╝" -ForegroundColor Green
@@ -276,14 +276,14 @@ Write-OK "Pipeline directory: $pipelineDir"
 Write-Header "Creating launcher"
 $launcherContent = @"
 @echo off
-title PriceIQ — Pricing Analytics
+title Yield S — Pricing Analytics
 cd /d "%~dp0"
 for /f "tokens=1,2 delims==" %%a in (.env) do (
     if not "%%a"=="" if not "%%a:~0,1%"=="#" set "%%a=%%b"
 )
 echo.
 echo  ╔══════════════════════════════════════════════╗
-echo  ║     PriceIQ — Starting up...                 ║
+echo  ║     Yield S — Starting up...                 ║
 echo  ╚══════════════════════════════════════════════╝
 echo.
 echo   Frontend: http://localhost:3000  ^<-- Open in browser
@@ -291,23 +291,23 @@ echo   Backend:  http://localhost:8000
 echo.
 echo   Press Ctrl+C to stop
 echo.
-start "PriceIQ Backend" cmd /k ".venv\Scripts\uvicorn.exe main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend"
+start "Yield S Backend" cmd /k ".venv\Scripts\uvicorn.exe main:app --host 0.0.0.0 --port 8000 --reload --app-dir backend"
 timeout /t 3 /nobreak ^>nul
-start "PriceIQ Frontend" cmd /k "cd frontend && set BROWSER=none && set NODE_OPTIONS=--no-deprecation && npm start"
+start "Yield S Frontend" cmd /k "cd frontend && set BROWSER=none && set NODE_OPTIONS=--no-deprecation && npm start"
 timeout /t 6 /nobreak ^>nul
 start http://localhost:3000
-echo   PriceIQ is running. Close the server windows to stop.
+echo   Yield S is running. Close the server windows to stop.
 pause
 "@
-$launcherContent | Out-File "$ScriptDir\Launch PriceIQ.bat" -Encoding ASCII
-Write-OK "Created: 'Launch PriceIQ.bat'"
+$launcherContent | Out-File "$ScriptDir\Launch Yield S.bat" -Encoding ASCII
+Write-OK "Created: 'Launch Yield S.bat'"
 
 try {
     $WshShell  = New-Object -ComObject WScript.Shell
-    $Shortcut  = $WshShell.CreateShortcut("$env:USERPROFILE\Desktop\PriceIQ.lnk")
-    $Shortcut.TargetPath = "$ScriptDir\Launch PriceIQ.bat"
+    $Shortcut  = $WshShell.CreateShortcut("$env:USERPROFILE\Desktop\Yield S.lnk")
+    $Shortcut.TargetPath = "$ScriptDir\Launch Yield S.bat"
     $Shortcut.WorkingDirectory = $ScriptDir
-    $Shortcut.Description = "PriceIQ Pricing Analytics"
+    $Shortcut.Description = "Yield S Pricing Analytics"
     $Shortcut.Save()
     Write-OK "Desktop shortcut created"
 } catch { Write-Log "Desktop shortcut skipped (non-critical)" }
@@ -317,7 +317,7 @@ Write-Host "╔═════════════════════�
 Write-Host "║             Installation Complete!                       ║" -ForegroundColor Green
 Write-Host "╠══════════════════════════════════════════════════════════╣" -ForegroundColor Green
 Write-Host "║                                                          ║" -ForegroundColor Green
-Write-Host "║  Start:     Double-click 'Launch PriceIQ.bat'            ║" -ForegroundColor Green
+Write-Host "║  Start:     Double-click 'Launch Yield S.bat'            ║" -ForegroundColor Green
 Write-Host "║             or use the Desktop shortcut                  ║" -ForegroundColor Green
 Write-Host "║                                                          ║" -ForegroundColor Green
 Write-Host "║  Uninstall: Right-click install.ps1 → Run with           ║" -ForegroundColor Green
@@ -329,8 +329,8 @@ Write-Host ""
 
 Add-Content $LogFile "Installation complete: $(Get-Date)"
 
-$launch = Read-Host "  Launch PriceIQ now? (y/n)"
+$launch = Read-Host "  Launch Yield S now? (y/n)"
 if ($launch -eq "y" -or $launch -eq "Y") {
-    Start-Process "$ScriptDir\Launch PriceIQ.bat"
+    Start-Process "$ScriptDir\Launch Yield S.bat"
 }
 Write-Host ""; Read-Host "  Press Enter to close"

@@ -1,1 +1,1 @@
-# PriceIQ pipeline scripts package
+# Yield S pipeline scripts package

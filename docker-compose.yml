@@ -1,7 +1,8 @@
-version: "3.9"
+name: yield-s
 
 services:
   backend:
+    container_name: yield-s-backend
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -20,16 +21,23 @@ services:
       retries: 3
 
   frontend:
+    container_name: yield-s-frontend
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        - REACT_APP_API_URL=
+        - VITE_API_URL=
     ports:
       - "3000:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:80/ >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
 
 volumes:
   pipeline_data:

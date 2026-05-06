@@ -10,7 +10,7 @@ export default function ModelMetrics() {
     <div className="empty-state">
       <div className="empty-icon">🤖</div>
       <div className="empty-title">Model not yet trained</div>
-      <div className="empty-sub">Run the train_model pipeline stage to generate XGBoost and OLS metrics.</div>
+      <div className="empty-sub">Run the pipeline through train_model. If that stage already passed, this page refreshes every few seconds.</div>
     </div>
   );
 

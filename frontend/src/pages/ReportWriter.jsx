@@ -37,7 +37,7 @@ export default function ReportWriter() {
     const blob = new Blob([report], { type: 'text/markdown' });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
-    a.href = url; a.download = savedAs || 'priceiq_report.md'; a.click();
+    a.href = url; a.download = savedAs || 'yield-s_report.md'; a.click();
     URL.revokeObjectURL(url);
   }
 

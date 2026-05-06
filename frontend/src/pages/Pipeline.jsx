@@ -1,5 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { useApi, post, uploadCSV } from '../hooks/useApi.jsx';
+import React, { useState, useRef, useEffect, memo, useMemo } from 'react';
+import { useApi, post, uploadCSV, invalidateApiCache } from '../hooks/useApi.jsx';
+import { STAGE_ORDER as STAGES } from '../constants/pipelineStages.js';
+
+const LogLine = memo(function LogLine({ line }) {
+  const cls = line.includes('✓') ? 'success' : (line.includes('✗') || line.includes('FAIL')) ? 'error' : '';
+  return <div className={`log-line ${cls}`}>{line}</div>;
+});
 
 function FixModal({ stage, onClose, onFixed }) {
   const [chunks, setChunks] = useState([]);
@@ -65,11 +71,6 @@ function FixModal({ stage, onClose, onFixed }) {
 }
 import axios from 'axios';
 
-const STAGES = [
-  'ingest','waterfall','views','charts',
-  'waterfall_deck','train_model','narrate','optimization_deck'
-];
-
 const STAGE_AGENTS = {
   ingest:            { agent: 'data-profiler',      model: 'sonnet' },
   waterfall:         { agent: 'waterfall-engineer', model: 'sonnet' },
@@ -124,22 +125,30 @@ export default function Pipeline() {
   const [repairing,  setRepairing]  = useState(null);
   const [repairLog,  setRepairLog]  = useState([]);
   const fileRef = useRef();
-
   const isRunning = ps?.status === 'running';
   const stages    = ps?.stages || {};
   const logs      = ps?.log    || [];
-  const doneCt    = Object.values(stages).filter(s => s?.status === 'pass').length;
+  const doneCt    = useMemo(() => Object.values(stages).filter(s => s?.status === 'pass').length, [stages]);
   const totalPct  = Math.round((doneCt / STAGES.length) * 100);
+  const logElements = useMemo(() => logs.map((line, i) => <LogLine key={`${i}-${line.slice(0, 24)}`} line={line} />), [logs]);
 
   async function handleRun() {
-    try { await post('/pipeline/run', { start_stage: startStage }); setMsg('Pipeline started.'); setTimeout(refetch, 500); }
-    catch (e) { setMsg(e.response?.data?.detail || e.message); }
+    try {
+      await post('/pipeline/run', { start_stage: startStage });
+      invalidateApiCache();
+      setMsg('Pipeline started.');
+      setTimeout(refetch, 500);
+    } catch (e) { setMsg(e.response?.data?.detail || e.message); }
   }
 
   async function handleReset() {
     if (!window.confirm('Delete all outputs and reset the database?')) return;
-    try { await post('/pipeline/reset'); setMsg('Pipeline reset.'); refetch(); }
-    catch (e) { setMsg(e.response?.data?.detail || e.message); }
+    try {
+      await post('/pipeline/reset');
+      invalidateApiCache();
+      setMsg('Pipeline reset.');
+      refetch();
+    } catch (e) { setMsg(e.response?.data?.detail || e.message); }
   }
 
   async function handleUpload(e) {
@@ -251,9 +260,7 @@ export default function Pipeline() {
           <div className="log-viewer">
             {logs.length === 0
               ? <span style={{ opacity: 0.4 }}>No logs yet. Start the pipeline.</span>
-              : logs.map((line, i) => (
-                  <div key={i} className={`log-line ${line.includes('✓') ? 'success' : line.includes('✗') || line.includes('FAIL') ? 'error' : ''}`}>{line}</div>
-                ))}
+              : logElements}
           </div>
           {repairing && (
             <>

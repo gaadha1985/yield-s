@@ -2,10 +2,10 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/.env" 2>/dev/null
 source "$SCRIPT_DIR/.venv/bin/activate" 2>/dev/null
-trap 'kill $(jobs -p) 2>/dev/null; echo "PriceIQ stopped."; read -n1' EXIT
+trap 'kill $(jobs -p) 2>/dev/null; echo "Yield S stopped."; read -n1' EXIT
 clear
 echo "╔══════════════════════════════════════════════╗"
-echo "║     PriceIQ — Starting up...                 ║"
+echo "║     Yield S — Starting up...                 ║"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 echo "  Frontend: http://localhost:3000  ← Open in browser"
